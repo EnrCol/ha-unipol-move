@@ -1,0 +1,21 @@
+reinvia_movimenti:
+  fields:
+    dal:
+      required: true
+      selector:
+        date:
+    al:
+      selector:
+        date:
+    targa:
+      selector:
+        text:
+reinvia_fatture:
+  fields:
+    dal:
+      required: true
+      selector:
+        date:
+    al:
+      selector:
+        date:

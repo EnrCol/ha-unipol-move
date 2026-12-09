@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Unipol Move",
+        "description": "Credenziali dell'area clienti unipolmove.it e codice contratto (lo trovi nell'area clienti, ad esempio P012345678).",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "contract_id": "Codice contratto"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Nuova password",
+        "description": "Il login a Unipol Move non funziona più: inserisci la password attuale.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Email o password errate",
+      "contract_not_found": "Codice contratto non trovato per questo account",
+      "invalid_contract": "Codice contratto non valido (solo lettere e numeri)",
+      "cannot_connect": "Impossibile collegarsi a unipolmove.it (controlla i log)",
+      "unknown": "Errore inatteso"
+    },
+    "abort": {
+      "already_configured": "Questo contratto è già configurato",
+      "reauth_successful": "Password aggiornata"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "ultimo_transito": {
+        "name": "Ultimo transito"
+      },
+      "data_ultimo_transito": {
+        "name": "Data ultimo transito"
+      },
+      "spesa_mese": {
+        "name": "Pedaggi mese corrente"
+      },
+      "spesa_mese_precedente": {
+        "name": "Pedaggi mese precedente"
+      },
+      "spesa_anno": {
+        "name": "Pedaggi anno corrente"
+      },
+      "spesa_12_mesi": {
+        "name": "Pedaggi ultimi 12 mesi"
+      },
+      "da_addebitare": {
+        "name": "Da addebitare"
+      },
+      "transiti_mese": {
+        "name": "Transiti mese corrente"
+      },
+      "storico_movimenti": {
+        "name": "Storico movimenti"
+      },
+      "dispositivi": {
+        "name": "Dispositivi con movimenti"
+      },
+      "targa_mese": {
+        "name": "Pedaggi {targa} mese corrente"
+      },
+      "targa_anno": {
+        "name": "Pedaggi {targa} anno corrente"
+      },
+      "ultima_fattura": {
+        "name": "Ultima fattura"
+      },
+      "fatturato_anno": {
+        "name": "Fatturato anno corrente"
+      },
+      "storico_fatture": {
+        "name": "Storico fatture"
+      },
+      "costi_fissi_anno": {
+        "name": "Costi fissi anno corrente"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Targhe",
+        "description": "Targhe da seguire anche se non hanno pedaggi negli ultimi 12 mesi, separate da virgola (es. AB123CD); le targhe con pedaggi vengono aggiunte in automatico. Il nome viene stampato in testa ai rendiconti PDF (se vuoto: codice contratto).",
+        "data": {
+          "targhe": "Targhe aggiuntive",
+          "intestatario": "Nome sui rendiconti PDF"
+        }
+      }
+    }
+  },
+  "services": {
+    "reinvia_movimenti": {
+      "name": "Rimanda movimenti",
+      "description": "Lancia di nuovo l'evento unipol_move_nuovo_movimento per i movimenti nel periodo indicato (per recuperare lo storico nelle automazioni).",
+      "fields": {
+        "dal": {
+          "name": "Dal",
+          "description": "Primo giorno incluso"
+        },
+        "al": {
+          "name": "Al",
+          "description": "Ultimo giorno incluso (facoltativo)"
+        },
+        "targa": {
+          "name": "Targa",
+          "description": "Solo questa targa (facoltativo)"
+        }
+      }
+    },
+    "reinvia_fatture": {
+      "name": "Rimanda fatture",
+      "description": "Lancia di nuovo l'evento unipol_move_nuova_fattura per le fatture emesse nel periodo indicato.",
+      "fields": {
+        "dal": {
+          "name": "Dal",
+          "description": "Prima data di emissione inclusa"
+        },
+        "al": {
+          "name": "Al",
+          "description": "Ultima data di emissione inclusa (facoltativo)"
+        }
+      }
+    }
+  }
+}

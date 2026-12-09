@@ -1,0 +1,242 @@
+# Plancia di esempio per l'integrazione Unipol Move
+#
+# Serve la card ApexCharts (HACS: "apexcharts-card") per il grafico.
+# Le card dei movimenti e delle fatture sono già incluse nell'integrazione.
+#
+# La tabella "Per targa" trova da sola tutte le targhe lette dal sito:
+# non c'è niente da modificare.
+title: Pedaggi
+views:
+  - title: UnipolMove
+    path: unipolmove
+    icon: mdi:highway
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Pedaggi
+            icon: mdi:highway
+          - type: tile
+            entity: sensor.unipol_move_pedaggi_mese_corrente
+            name: Questo mese
+            icon: mdi:calendar-month
+            vertical: true
+            grid_options:
+              columns: 4
+              rows: 2
+          - type: tile
+            entity: sensor.unipol_move_pedaggi_mese_precedente
+            name: Mese scorso
+            icon: mdi:history
+            vertical: true
+            grid_options:
+              columns: 4
+              rows: 2
+          - type: tile
+            entity: sensor.unipol_move_pedaggi_anno_corrente
+            name: Anno in corso
+            icon: mdi:sigma
+            vertical: true
+            grid_options:
+              columns: 4
+              rows: 2
+          - type: tile
+            entity: sensor.unipol_move_fatturato_anno_corrente
+            name: Fatturato anno
+            icon: mdi:file-document-multiple-outline
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.unipol_move_costi_fissi_anno_corrente
+            name: Costi fissi anno
+            icon: mdi:cash-lock
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.unipol_move_da_addebitare
+            name: Da addebitare
+            icon: mdi:cash-clock
+            state_content:
+              - state
+              - movimenti
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.unipol_move_ultimo_transito
+            name: Ultimo transito
+            icon: mdi:highway
+            state_content:
+              - state
+              - tratta
+            grid_options:
+              columns: full
+          - type: heading
+            heading: Per targa
+            icon: mdi:car-multiple
+          - type: markdown
+            content: >-
+              {%- macro eur(x) -%}{{ '%.2f' | format(x | float(0)) |
+              replace('.', ',') }} €{%- endmacro -%}
+
+              {%- set mesi = states.sensor | selectattr('entity_id', 'search',
+              '^sensor\\.unipol_move_pedaggi_[a-z0-9]+_mese_corrente$') | list
+              -%}
+
+              {% if mesi | count > 0 -%}
+
+              <table width="100%">
+
+              <tr><th colspan="3" align="left"><ha-icon
+              icon="mdi:car-multiple"></ha-icon> Pedaggi per targa</th></tr>
+
+              <tr><td width="34%"><b>Targa</b></td><td align="center"><b>Questo
+              mese</b></td><td align="right"><b>Anno</b></td></tr>
+
+              {% for s in mesi | sort(attribute='entity_id') -%}
+
+              <tr><td><ha-icon icon="mdi:car"></ha-icon> <b>{{
+              s.attributes.targa or s.entity_id.split('_')[3] | upper
+              }}</b></td><td align="center">{{ eur(s.state) }}</td><td
+              align="right">{{ eur(states(s.entity_id | replace('_mese_corrente',
+              '_anno_corrente'))) }}</td></tr>
+
+              {% endfor %}
+
+              </table>
+
+              {%- else -%}
+
+              Nessuna targa ancora: compare al primo pedaggio (o aggiungila da
+              Unipol Move → Configura).
+
+              {%- endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Andamento
+            icon: mdi:chart-bar
+          - type: custom:apexcharts-card
+            header:
+              show: true
+              title: Spesa mese per mese (€)
+            graph_span: 12month
+            span:
+              end: month
+            stacked: true
+            apex_config:
+              xaxis:
+                labels:
+                  format: MMM yy
+              legend:
+                show: true
+                position: bottom
+            all_series_config:
+              type: column
+              unit: €
+              float_precision: 2
+            series:
+              - entity: sensor.unipol_move_storico_fatture
+                name: Pedaggi
+                color: '#5c6bc0'
+                data_generator: |
+                  // Pedaggi di ogni fattura (per mese di competenza) + quelli ancora da addebitare
+                  const mesi = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+                  const tot = {};
+                  for (const f of entity.attributes.fatture || []) {
+                    const [m, y] = String(f.periodo || '').split(' ');
+                    if (f.pedaggi === null || f.pedaggi === undefined || mesi.indexOf(m) < 0) continue;
+                    const t = new Date(+y, mesi.indexOf(m), 15).getTime();
+                    tot[t] = (tot[t] || 0) + Number(f.pedaggi);
+                  }
+                  const p = entity.attributes.da_addebitare || {};
+                  if (p.transiti && p.al) {
+                    const d = new Date(p.al);
+                    const t = new Date(d.getFullYear(), d.getMonth(), 15).getTime();
+                    tot[t] = (tot[t] || 0) + Number(p.importo);
+                  }
+                  return Object.entries(tot).map(([t, v]) => [Number(t), Math.round(v * 100) / 100]);
+              - entity: sensor.unipol_move_storico_fatture
+                name: Canone e costi fissi
+                color: '#ffa726'
+                data_generator: |
+                  const mesi = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+                  const tot = {};
+                  for (const f of entity.attributes.fatture || []) {
+                    const [m, y] = String(f.periodo || '').split(' ');
+                    if (f.costi_fissi === null || f.costi_fissi === undefined || mesi.indexOf(m) < 0) continue;
+                    const t = new Date(+y, mesi.indexOf(m), 15).getTime();
+                    tot[t] = (tot[t] || 0) + Number(f.costi_fissi);
+                  }
+                  return Object.entries(tot).map(([t, v]) => [Number(t), Math.round(v * 100) / 100]);
+          - type: entities
+            entities:
+              - entity: sensor.unipol_move_transiti_mese_corrente
+                name: Transiti questo mese
+              - entity: sensor.unipol_move_pedaggi_ultimi_12_mesi
+                name: Ultimi 12 mesi
+              - entity: sensor.unipol_move_fatturato_anno_corrente
+                name: Fatturato anno in corso
+              - entity: sensor.unipol_move_costi_fissi_anno_corrente
+                name: Costi fissi (canone) anno
+              - entity: sensor.unipol_move_data_ultimo_transito
+                name: Ultimo passaggio
+          - type: markdown
+            content: >-
+              {%- macro eur(x) -%}{{ '%.2f' | format(x | float(0)) |
+              replace('.', ',') }} €{%- endmacro -%}
+
+              {%- set t = state_attr('sensor.unipol_move_pedaggi_ultimi_12_mesi',
+              'tratte_frequenti') or [] -%}
+
+              <table width="100%">
+
+              <tr><th colspan="3" align="left"><ha-icon
+              icon="mdi:map-marker-path"></ha-icon> Tratte più frequenti</th></tr>
+
+              {% if t | count > 0 -%}
+
+              <tr><td width="60%"><b>Tratta</b></td><td
+              align="center"><b>Volte</b></td><td
+              align="right"><b>Totale</b></td></tr>
+
+              {% for r in t[:8] -%}
+
+              <tr><td><ha-icon icon="mdi:highway"></ha-icon> {{ r.tratta
+              }}</td><td align="center">{{ r.transiti }}</td><td align="right">{{
+              eur(r.totale) }}</td></tr>
+
+              {% endfor %}
+
+              {%- else -%}
+
+              <tr><td colspan="3">Nessun transito negli ultimi 12 mesi.</td></tr>
+
+              {%- endif %}
+
+              </table>
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fatture
+            icon: mdi:file-document-multiple-outline
+          - type: tile
+            entity: sensor.unipol_move_ultima_fattura
+            name: Ultima fattura
+            icon: mdi:file-document-outline
+            state_content:
+              - state
+              - periodo
+              - costi_fissi
+            grid_options:
+              columns: full
+          - type: custom:unipol-move-card
+            vista: fatture
+            title: Fatture UnipolMove
+          - type: heading
+            heading: Movimenti
+            icon: mdi:format-list-bulleted
+          - type: custom:unipol-move-card
+            title: Ultimi movimenti
+            righe: 10

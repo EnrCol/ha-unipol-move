@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Unipol Move",
+        "description": "unipolmove.it customer area credentials and contract code (shown in the customer area, e.g. P012345678).",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "contract_id": "Contract code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "New password",
+        "description": "Unipol Move login no longer works: enter your current password.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Wrong email or password",
+      "contract_not_found": "Contract code not found for this account",
+      "invalid_contract": "Invalid contract code (letters and digits only)",
+      "cannot_connect": "Cannot connect to unipolmove.it (check the logs)",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "This contract is already configured",
+      "reauth_successful": "Password updated"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "ultimo_transito": {
+        "name": "Last toll"
+      },
+      "data_ultimo_transito": {
+        "name": "Last toll time"
+      },
+      "spesa_mese": {
+        "name": "Tolls this month"
+      },
+      "spesa_mese_precedente": {
+        "name": "Tolls last month"
+      },
+      "spesa_anno": {
+        "name": "Tolls this year"
+      },
+      "spesa_12_mesi": {
+        "name": "Tolls last 12 months"
+      },
+      "da_addebitare": {
+        "name": "To be charged"
+      },
+      "transiti_mese": {
+        "name": "Tolls count this month"
+      },
+      "storico_movimenti": {
+        "name": "Movement history"
+      },
+      "dispositivi": {
+        "name": "Devices with movements"
+      },
+      "targa_mese": {
+        "name": "Tolls {targa} this month"
+      },
+      "targa_anno": {
+        "name": "Tolls {targa} this year"
+      },
+      "ultima_fattura": {
+        "name": "Last invoice"
+      },
+      "fatturato_anno": {
+        "name": "Invoiced this year"
+      },
+      "storico_fatture": {
+        "name": "Invoice history"
+      },
+      "costi_fissi_anno": {
+        "name": "Fixed costs this year"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "License plates",
+        "description": "Plates to track even without tolls in the last 12 months, comma separated (e.g. AB123CD); plates with tolls are added automatically. The name is printed on PDF statements (empty: contract code).",
+        "data": {
+          "targhe": "Extra plates",
+          "intestatario": "Name on PDF statements"
+        }
+      }
+    }
+  },
+  "services": {
+    "reinvia_movimenti": {
+      "name": "Resend movements",
+      "description": "Fire the unipol_move_nuovo_movimento event again for movements in the given period (to backfill automations).",
+      "fields": {
+        "dal": {
+          "name": "From",
+          "description": "First day included"
+        },
+        "al": {
+          "name": "To",
+          "description": "Last day included (optional)"
+        },
+        "targa": {
+          "name": "Plate",
+          "description": "Only this plate (optional)"
+        }
+      }
+    },
+    "reinvia_fatture": {
+      "name": "Resend invoices",
+      "description": "Fire the unipol_move_nuova_fattura event again for invoices issued in the given period.",
+      "fields": {
+        "dal": {
+          "name": "From",
+          "description": "First issue date included"
+        },
+        "al": {
+          "name": "To",
+          "description": "Last issue date included (optional)"
+        }
+      }
+    }
+  }
+}
