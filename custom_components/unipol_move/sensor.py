@@ -88,6 +88,7 @@ def _inv_attrs(inv: dict | None) -> dict[str, Any]:
         "data": _iso(inv.get("data")),
         "stato": inv.get("stato"),
         "tipologia": inv.get("tipologia"),
+        "pdf_disponibile": bool(inv.get("id_documento")),
         "importo": inv["importo"],
         "pedaggi": inv["pedaggi"],
         "costi_fissi": inv["costi_fissi"],

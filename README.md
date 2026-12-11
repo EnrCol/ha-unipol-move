@@ -80,7 +80,9 @@ vista: fatture
 title: Fatture UnipolMove   # facoltativo
 ```
 
-I pulsanti **Apri rendiconto** / **Scarica** generano dal portale il PDF con i transiti
+Il pulsante **Scarica fattura** scarica il documento originale, quando disponibile nel portale. Non richiede transiti associati alla fattura, ad esempio per le fatture di solo canone. L’accesso è limitato agli utenti con permesso di lettura sul relativo sensore storico fatture.
+
+I pulsanti **Apri rendiconto** / **Scarica rendiconto** generano dal portale il PDF con i transiti
 di quella fattura. I rendiconti delle fatture già emesse restano salvati in
 `/config/unipol_move/rendiconti/`.
 
