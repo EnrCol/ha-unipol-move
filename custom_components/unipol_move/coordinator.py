@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import re
 from collections import defaultdict
@@ -24,6 +26,7 @@ from .api import (
     movement_date,
     normalize_movement,
 )
+from .invoice_documents import invoice_due_date
 from .const import CONF_PLATES, DOMAIN, EVENT_INVOICE, EVENT_MOVEMENT, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
@@ -183,12 +186,56 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
         self.api = api
         # Ultimi dati scaricati, salvati su disco: servono quando il portale è giù
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self._document_lock = asyncio.Lock()
+        self._due_store: Store[dict[str, str | None]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.due_dates")
+        self._due_dates: dict[str, str | None] | None = None
         self._raw_invoices: list[dict] | None = None
         # Movimenti e fatture già annunciati con un evento (None = mai inizializzato)
         self._seen_movements: set[str] | None = None
         self._seen_invoices: set[str] | None = None
 
+    @staticmethod
+    def _document_key(invoice: dict) -> str:
+        return hashlib.sha256(str(invoice["id_documento"]).encode()).hexdigest()
+
+    async def _async_load_due_dates(self) -> None:
+        if self._due_dates is None:
+            self._due_dates = await self._due_store.async_load() or {}
+
+    async def _async_record_due_date(self, invoice: dict, pdf: bytes) -> None:
+        await self._async_load_due_dates()
+        key = self._document_key(invoice)
+        if key not in self._due_dates:
+            try:
+                due = await self.hass.async_add_executor_job(invoice_due_date, pdf)
+            except Exception:  # an unreadable PDF must not invalidate invoice history
+                _LOGGER.warning("Impossibile leggere la scadenza della fattura PDF")
+                return
+            self._due_dates[key] = due.isoformat() if due else None
+            try:
+                await self._due_store.async_save(self._due_dates)
+            except OSError:
+                _LOGGER.warning("Impossibile salvare le scadenze delle fatture")
+        invoice["scadenza"] = self._due_dates[key]
+
+    async def async_get_invoice_document(self, invoice: dict) -> bytes:
+        """Serialize use of the portal session with polling; update metadata without rescheduling it."""
+        async with self._document_lock:
+            pdf = await self.api.get_invoice_pdf(invoice["id_documento"])
+            await self._async_record_due_date(invoice, pdf)
+            if self.data:
+                for current in self.data.official:
+                    if current.get("id_documento") == invoice["id_documento"]:
+                        current["scadenza"] = invoice.get("scadenza")
+                self.async_update_listeners()
+            return pdf
+
     async def _async_update_data(self) -> UnipolMoveData:
+        async with self._document_lock:
+            await self._async_load_due_dates()
+            return await self._async_update_data_locked()
+
+    async def _async_update_data_locked(self) -> UnipolMoveData:
         try:
             raw, first = await self.api.fetch_movements()
         except UnipolMoveAuthError as err:
@@ -201,6 +248,19 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
 
         updated = dt_util.utcnow()
         data = self._build(raw, first, invoices, updated, stale=False)
+        # At most one new unsettled document per regular refresh; older PDFs are
+        # enriched on demand. A PDF failure never makes the movement data unavailable.
+        for invoice in sorted(data.official, key=lambda item: item.get("data") or date.min, reverse=True):
+            if not invoice.get("id_documento") or invoice.get("stato") != "DA_ADDEBITARE":
+                continue
+            if self._document_key(invoice) in self._due_dates:
+                continue
+            try:
+                pdf = await self.api.get_invoice_pdf(invoice["id_documento"])
+                await self._async_record_due_date(invoice, pdf)
+            except (UnipolMoveApiError, OSError):
+                _LOGGER.debug("Scadenza fattura non ancora disponibile")
+            break
         await self._announce_new(data)
         await self._store.async_save(
             {
@@ -287,6 +347,10 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
         devices = first.get("dispositivi") if isinstance(first.get("dispositivi"), list) else []
         codes = {str(d) for d in devices if isinstance(d, (str, int))}
         codes |= {str(m["dispositivo"]) for m in movements if m.get("dispositivo")}
+        official = [normalize_invoice(i) for i in invoices if i.get("invoiceNumber")]
+        for invoice in official:
+            if invoice.get("id_documento"):
+                invoice["scadenza"] = (self._due_dates or {}).get(self._document_key(invoice))
         return UnipolMoveData(
             movements=movements,
             to_be_charged=[m for m in movements if m["da_addebitare"]],
@@ -297,7 +361,7 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
             today=dt_util.now().date(),
             updated=updated,
             stale=stale,
-            official=[normalize_invoice(i) for i in invoices if i.get("invoiceNumber")],
+            official=official,
         )
 
 
@@ -338,6 +402,7 @@ def invoice_event(inv: dict, contract: str) -> dict[str, Any]:
         "pedaggi": inv.get("pedaggi"),
         "costi_fissi": inv.get("costi_fissi"),
         "stato": inv.get("stato"),
+        "scadenza": inv.get("scadenza"),
         "targhe": inv.get("targhe") or [],
     }
 

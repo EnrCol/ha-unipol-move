@@ -122,7 +122,7 @@ class UnipolMoveInvoiceView(HomeAssistantView):
         if len(matches) != 1 or not matches[0].get("id_documento"):
             return web.Response(status=404)
         try:
-            pdf = await coordinator.api.get_invoice_pdf(matches[0]["id_documento"])
+            pdf = await coordinator.async_get_invoice_document(matches[0])
         except UnipolMoveApiError:
             return web.Response(status=502, text="Fattura originale non disponibile")
         return web.Response(

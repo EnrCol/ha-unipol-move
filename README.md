@@ -82,6 +82,8 @@ title: Fatture UnipolMove   # facoltativo
 
 Il pulsante **Scarica fattura** scarica il documento originale, quando disponibile nel portale. Non richiede transiti associati alla fattura, ad esempio per le fatture di solo canone. L’accesso è limitato agli utenti con permesso di lettura sul relativo sensore storico fatture.
 
+La scadenza viene letta dal PDF originale quando è indicata esplicitamente. Il sensore storico fatture e quello dell’ultima fattura espongono `scadenza` (ISO, oppure `null`); le fatture da addebitare vengono verificate durante il normale aggiornamento, le altre quando si scarica il PDF. Nessuna scadenza viene stimata.
+
 I pulsanti **Apri rendiconto** / **Scarica rendiconto** generano dal portale il PDF con i transiti
 di quella fattura. I rendiconti delle fatture già emesse restano salvati in
 `/config/unipol_move/rendiconti/`.

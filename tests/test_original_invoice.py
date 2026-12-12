@@ -70,7 +70,7 @@ class TestInvoiceView(IsolatedAsyncioTestCase):
         self.download = AsyncMock(return_value=PDF)
         coord = SimpleNamespace(
             data=SimpleNamespace(official=[{"numero": "123", "id_documento": "doc"}]),
-            api=SimpleNamespace(get_invoice_pdf=self.download),
+            async_get_invoice_document=self.download,
         )
         self.entry = SimpleNamespace(domain="unipol_move", state=ConfigEntryState.LOADED,
                                      unique_id="account", runtime_data=coord)
@@ -93,7 +93,7 @@ class TestInvoiceView(IsolatedAsyncioTestCase):
         self.assertEqual(resp.body, PDF)
         self.assertIn("attachment", resp.headers["Content-Disposition"])
         self.user.permissions.check_entity.assert_called_once_with(self.entity, POLICY_READ)
-        self.download.assert_awaited_once_with("doc")
+        self.download.assert_awaited_once_with({"numero": "123", "id_documento": "doc"})
 
     async def test_denied_and_unknown(self):
         self.user.permissions.check_entity.return_value = False

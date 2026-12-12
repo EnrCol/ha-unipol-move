@@ -156,6 +156,7 @@ class UnipolMoveCard extends HTMLElement {
         <div class="info">
           <div class="headline">${this._esc(f.periodo || this._date(f.data))} · ${this._eur(f.importo)}</div>
           <div class="sub">Fattura n. ${num}${state}${plates}</div>
+          ${f.scadenza ? `<div class="sub">Scadenza: ${this._esc(this._date(f.scadenza))}</div>` : ""}
           <div class="sub">${split}</div>
         </div>
         <div class="actions">${original}${buttons}</div>
