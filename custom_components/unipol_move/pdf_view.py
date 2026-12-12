@@ -23,7 +23,7 @@ from homeassistant.helpers.http import KEY_HASS
 from homeassistant.helpers import entity_registry as er
 
 from .api import UnipolMoveApiError
-from .const import CONF_HOLDER, DOMAIN
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 _SAFE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -73,7 +73,7 @@ class UnipolMoveReportView(HomeAssistantView):
         pdf = await hass.async_add_executor_job(_read)
         if pdf is None:
             try:
-                pdf = await coordinator.api.get_report_pdf(raw, entry.options.get(CONF_HOLDER, ""))
+                pdf = await coordinator.async_get_report_document(raw)
             except UnipolMoveApiError as err:
                 _LOGGER.warning("Rendiconto %s non disponibile: %s", number, err)
                 return web.Response(status=502, text=f"PDF non disponibile: {err}")

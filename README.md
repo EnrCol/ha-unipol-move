@@ -102,9 +102,10 @@ action: unipol_move.download_invoices
 data:
   config_entry_id: "{{ config_entry_id('sensor.unipol_move_storico_fatture') }}"
   directory: /share/fatture_unipolmove
+  include_reports: true  # facoltativo, predefinito false
 ```
 
-Sostituisci entità e cartella con quelle effettive. L’azione accetta anche `invoice_number` per una singola fattura e restituisce, se richiesta una risposta, i conteggi `saved`, `present`, `failed`, `skipped` e le scadenze trovate. I file sono organizzati per contratto e anno di emissione; quelli già presenti vengono letti, non riscaricati o sovrascritti. Una fattura non leggibile non viene sostituita automaticamente. Il PDF rendiconto resta separato. Usa un’automazione a orario o al cambiamento dello storico fatture, senza imporre calendari o notifiche a tutti gli utenti.
+Sostituisci entità e cartella con quelle effettive. L’azione accetta anche `invoice_number` per una singola fattura e restituisce, se richiesta una risposta, i conteggi `saved`, `present`, `failed`, `skipped` e le scadenze trovate. I file sono organizzati per contratto e anno di emissione; quelli già presenti vengono letti, non riscaricati o sovrascritti. Una fattura non leggibile non viene sostituita automaticamente. Con `include_reports: true` vengono archiviati anche i rendiconti delle fatture emesse con transiti disponibili, in `Rendiconti/<contratto>/<anno>/`; il risultato aggiunge i conteggi `reports`. I file già archiviati vengono conservati anche quando i transiti non sono più disponibili sul portale. Non vengono archiviati i movimenti ancora da addebitare; non è possibile ricostruire rendiconti di transiti non più disponibili. Usa un’automazione a orario o al cambiamento dello storico fatture, senza imporre calendari o notifiche a tutti gli utenti.
 
 ## Eventi e azioni (per le automazioni)
 

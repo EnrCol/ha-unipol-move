@@ -142,6 +142,10 @@
         "invoice_number": {
           "name": "Invoice number",
           "description": "Optional: archive only one invoice."
+        },
+        "include_reports": {
+          "name": "Include toll reports",
+          "description": "Also archive final toll reports for issued invoices with available movements, in a separate folder."
         }
       }
     }

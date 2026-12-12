@@ -1,4 +1,4 @@
-"""Archive original invoices in an explicitly selected local or mounted directory."""
+"""Archive original invoices and optional definitive toll reports."""
 from __future__ import annotations
 
 import hashlib
@@ -43,18 +43,20 @@ def archive_root(directory: str, media_dirs: list[str]) -> Path:
     return root
 
 
-def archive_path(root: Path, contract: str, invoice: dict) -> Path:
+def archive_path(root: Path, contract: str, invoice: dict, *, report: bool = False) -> Path:
     _check_root(root)
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", contract):
         raise ValueError("Invalid contract")
     issued = invoice.get("data")
-    document = invoice.get("id_documento")
     number = str(invoice.get("numero") or "")
+    document = number if report else invoice.get("id_documento")
     if not isinstance(issued, date) or not isinstance(document, str) or not document.strip() or not number:
         raise ValueError("Invoice without official document or date")
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", number)[:60]
     key = hashlib.sha256(document.encode()).hexdigest()[:20]
-    path = root / contract / str(issued.year) / f"{issued.isoformat()}-unipolmove-fattura-{safe}-{key}.pdf"
+    kind = "rendiconto" if report else "fattura"
+    base = root / "Rendiconti" if report else root
+    path = base / contract / str(issued.year) / f"{issued.isoformat()}-unipolmove-{kind}-{safe}-{key}.pdf"
     _check_path(root, path)
     return path
 
@@ -111,13 +113,14 @@ def save_pdf(root: Path, path: Path, pdf: bytes) -> bool:
     return True
 
 
-async def async_archive_invoices(hass: HomeAssistant, coordinator: UnipolMoveCoordinator, directory: str, number: str | None) -> ServiceResponse:
+async def async_archive_invoices(hass: HomeAssistant, coordinator: UnipolMoveCoordinator, directory: str, number: str | None, include_reports: bool = False) -> ServiceResponse:
     """Archive missing official PDFs, returning counts and actual due dates."""
     run = hass.async_add_executor_job
     async with coordinator.invoice_archive_lock:
         if coordinator.data is None:
             raise ServiceValidationError("Storico fatture non disponibile")
-        invoices = list(coordinator.data.official)
+        data = coordinator.data
+        invoices = list(data.official)
         if number is not None:
             invoices = [i for i in invoices if i.get("numero") == number]
             if len(invoices) != 1:
@@ -150,6 +153,40 @@ async def async_archive_invoices(hass: HomeAssistant, coordinator: UnipolMoveCoo
                     await run(_check_root, root)
                 except (OSError, ValueError):
                     raise HomeAssistantError("Archivio fatture non disponibile") from None
+        if include_reports:
+            result["reports"] = await _async_archive_reports(hass, coordinator, data, root, invoices)
         if result["failed"] and not (result["saved"] or result["present"]):
             raise HomeAssistantError("Nessun PDF archiviato: verificare la disponibilità dei documenti e dell'archivio")
         return result
+
+
+async def _async_archive_reports(hass, coordinator, data, root: Path, invoices: list[dict]) -> dict:
+    """Archive reports of issued invoices with transits; never archive pending movements."""
+    run = hass.async_add_executor_job
+    result = {"saved": 0, "present": 0, "failed": 0, "skipped": 0}
+    numbers = {str(item["numero"]) for item in data.invoices() if item.get("transiti")}
+    for invoice in invoices:
+        number = str(invoice.get("numero") or "")
+        if not number or number == "da_addebitare" or not invoice.get("data"):
+            result["skipped"] += 1
+            continue
+        try:
+            path = await run(lambda: archive_path(root, coordinator.api.contract_id, invoice, report=True))
+            if await run(read_pdf, root, path) is not None:
+                result["present"] += 1
+                continue
+            raw = data.raw_for_invoice(number) if number in numbers else []
+            if not raw:
+                result["skipped"] += 1
+                continue
+            pdf = await coordinator.async_get_report_document(raw)
+            saved = await run(save_pdf, root, path, pdf)
+            result["saved" if saved else "present"] += 1
+        except (UnipolMoveApiError, OSError, ValueError) as err:
+            result["failed"] += 1
+            _LOGGER.warning("Archiviazione di un rendiconto non riuscita (%s)", type(err).__name__)
+            try:
+                await run(_check_root, root)
+            except (OSError, ValueError):
+                raise HomeAssistantError("Archivio rendiconti non disponibile") from None
+    return result

@@ -105,7 +105,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
             raise ServiceValidationError("Contratto Unipol Move non disponibile")
         return await async_archive_invoices(
-            hass, entry.runtime_data, call.data["directory"], call.data.get("invoice_number")
+            hass, entry.runtime_data, call.data["directory"], call.data.get("invoice_number"), call.data["include_reports"]
         )
 
     async_register_admin_service(
@@ -114,6 +114,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Required("config_entry_id"): cv.string,
             vol.Required("directory"): cv.string,
             vol.Optional("invoice_number"): cv.string,
+            vol.Optional("include_reports", default=False): cv.boolean,
         }), SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(

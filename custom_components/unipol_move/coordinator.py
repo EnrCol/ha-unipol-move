@@ -27,7 +27,7 @@ from .api import (
     normalize_movement,
 )
 from .invoice_documents import invoice_due_date
-from .const import CONF_PLATES, DOMAIN, EVENT_INVOICE, EVENT_MOVEMENT, UPDATE_INTERVAL
+from .const import CONF_HOLDER, CONF_PLATES, DOMAIN, EVENT_INVOICE, EVENT_MOVEMENT, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -225,6 +225,11 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
             pdf = await self.api.get_invoice_pdf(invoice["id_documento"])
             await self._async_update_document_metadata(invoice, pdf)
             return pdf
+
+    async def async_get_report_document(self, raw: list[dict]) -> bytes:
+        """Use the same portal session and lock as invoice downloads and polling."""
+        async with self._document_lock:
+            return await self.api.get_report_pdf(raw, self.config_entry.options.get(CONF_HOLDER, ""))
 
     async def async_read_document_metadata(self, invoice: dict, pdf: bytes) -> None:
         """Enrich an invoice from an already archived PDF, without a portal request."""

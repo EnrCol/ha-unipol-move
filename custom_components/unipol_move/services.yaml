@@ -33,3 +33,7 @@ download_invoices:
     invoice_number:
       selector:
         text:
+    include_reports:
+      default: false
+      selector:
+        boolean:

@@ -76,3 +76,37 @@ class TestArchiveService(IsolatedAsyncioTestCase):
             with self.assertRaises(HomeAssistantError):
                 await arch.async_archive_invoices(hass,coord,str(root),None)
             coord.async_get_invoice_document.assert_awaited_once()
+
+    async def test_report_archive_is_optional_and_idempotent(self):
+        with TemporaryDirectory() as temp:
+            base=Path(temp).resolve();root=base/'archive';root.mkdir()
+            (root/'.ha-invoice-archive').write_text('unipol_move')
+            async def run(func,*args): return func(*args)
+            hass=SimpleNamespace(config=SimpleNamespace(media_dirs={'local':str(base)}),async_add_executor_job=run)
+            toll={'numero':'123','transiti':2}
+            no_toll=dict(INVOICE,numero='456',id_documento='doc2')
+            raw=[{'test_movement':1},{'test_movement':2}]
+            history=SimpleNamespace(official=[dict(INVOICE),no_toll],invoices=lambda:[toll,{'numero':'456','transiti':0},{'numero':'da_addebitare','transiti':1}],raw_for_invoice=lambda n:raw if n=='123' else [])
+            coord=SimpleNamespace(invoice_archive_lock=asyncio.Lock(),data=history,api=SimpleNamespace(contract_id='P123'),async_get_invoice_document=AsyncMock(return_value=PDF),async_read_document_metadata=AsyncMock(),async_get_report_document=AsyncMock(return_value=PDF))
+            first=await arch.async_archive_invoices(hass,coord,str(root),None)
+            self.assertNotIn('reports',first)
+            coord.async_get_report_document.assert_not_awaited()
+            second=await arch.async_archive_invoices(hass,coord,str(root),None,True)
+            self.assertEqual(second['reports'],{'saved':1,'present':0,'failed':0,'skipped':1})
+            coord.async_get_report_document.assert_awaited_once_with(raw)
+            report=arch.archive_path(root,'P123',INVOICE,report=True)
+            self.assertEqual(report.relative_to(root).parts[:3],('Rendiconti','P123','2026'))
+            self.assertEqual(report.read_bytes(),PDF)
+            self.assertEqual(len(list(root.rglob('*.pdf'))),3)
+            # Aging out of portal history must not cause another download or a deletion.
+            history.invoices=lambda:[]
+            history.raw_for_invoice=lambda n:[]
+            third=await arch.async_archive_invoices(hass,coord,str(root),None,True)
+            self.assertEqual(third['reports'],{'saved':0,'present':1,'failed':0,'skipped':1})
+            coord.async_get_report_document.assert_awaited_once()
+            self.assertEqual(report.read_bytes(),PDF)
+            # A missing mount must fail before contacting the portal.
+            (root/'.ha-invoice-archive').unlink()
+            with self.assertRaises(HomeAssistantError):
+                await arch.async_archive_invoices(hass,coord,str(root),None,True)
+            coord.async_get_report_document.assert_awaited_once()

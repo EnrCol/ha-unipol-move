@@ -142,6 +142,10 @@
         "invoice_number": {
           "name": "Numero fattura",
           "description": "Facoltativo: limita l'archiviazione a una fattura."
+        },
+        "include_reports": {
+          "name": "Includi rendiconti",
+          "description": "Archivia anche i rendiconti definitivi delle fatture con transiti disponibili, in una cartella separata."
         }
       }
     }
