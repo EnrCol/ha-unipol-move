@@ -78,7 +78,10 @@ righe: 15                 # facoltativo: movimenti mostrati per mese
 type: custom:unipol-move-card
 vista: fatture
 title: Fatture UnipolMove   # facoltativo
+documenti: tutti           # facoltativo: fatture, rendiconti oppure tutti
 ```
+
+Con `documenti: fatture` sono mostrati solo i documenti originali. Con `documenti: rendiconti` sono mostrati soltanto le fatture con transiti e i relativi rendiconti, incluso il prossimo addebito se disponibile. Il valore predefinito `tutti` conserva il comportamento precedente.
 
 I pulsanti **Apri PDF** / **Scarica PDF** consultano e scaricano il documento originale, quando disponibile nel portale. Non richiede transiti associati alla fattura, ad esempio per le fatture di solo canone. L’accesso è limitato agli utenti con permesso di lettura sul relativo sensore storico fatture.
 

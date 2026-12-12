@@ -23,3 +23,15 @@ test('signed download preserves path and rejects cross-origin signatures',async(
  c._hass.callWS=async()=>({path:'//evil.example'+path+'?download=1&authSig=example'});await assert.rejects(c._downloadSigned(path,'fattura.pdf',c._config.entity));
  c._hass.callWS=async()=>({path:'/other?download=1&authSig=example'});await assert.rejects(c._downloadSigned(path,'fattura.pdf',c._config.entity));
 });
+
+test('document selection keeps invoice and report actions separate',()=>{
+ const c=card();const f={numero:'123',pdf_disponibile:true,transiti:1,targhe:[]};
+ c._config.documenti='fatture';let html=c._invoice(f);assert.match(html,/Apri PDF/);assert.match(html,/Scarica PDF/);assert.doesNotMatch(html,/rendiconto/);
+ c._config.documenti='rendiconti';html=c._invoice(f);assert.match(html,/Apri rendiconto/);assert.match(html,/Scarica rendiconto/);assert.doesNotMatch(html,/data-doc="fattura"/);
+});
+
+test('report list excludes invoices without transits and keeps pending reports',()=>{
+ const c=card();c._open=null;c.shadowRoot={innerHTML:'',querySelectorAll:()=>[]};c._hass={states:{[c._config.entity]:{attributes:{fatture:[{numero:'REPORT123',anno:2026,pdf_disponibile:true,transiti:1},{numero:'INVOICE456',anno:2026,pdf_disponibile:true,transiti:0}],da_addebitare:{transiti:1,importo:2}}}}};
+ c._config.documenti='rendiconti';c._renderInvoices();assert.match(c.shadowRoot.innerHTML,/REPORT123/);assert.doesNotMatch(c.shadowRoot.innerHTML,/INVOICE456|data-doc="fattura"/);assert.match(c.shadowRoot.innerHTML,/data-num="da_addebitare"/);assert.match(c.shadowRoot.innerHTML,/2026 · 1 rendiconto/);
+ c._config.documenti='fatture';c._renderInvoices();assert.match(c.shadowRoot.innerHTML,/INVOICE456/);assert.doesNotMatch(c.shadowRoot.innerHTML,/data-num="da_addebitare"|Apri rendiconto|Scarica rendiconto/);
+});

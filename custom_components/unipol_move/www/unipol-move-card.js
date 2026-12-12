@@ -11,6 +11,7 @@
  * Fatture, con rendiconto PDF dei transiti di ognuna:
  *   type: custom:unipol-move-card
  *   vista: fatture
+ *   documenti: tutti              (fatture | rendiconti | tutti, facoltativo)
  *   entity: sensor.unipol_move_storico_fatture     (facoltativo)
  */
 const UM_DEFAULT_ENTITY = "sensor.unipol_move_storico_movimenti";
@@ -100,7 +101,7 @@ class UnipolMoveCard extends HTMLElement {
     if (!st) {
       body = `<div class="empty">Entità ${this._esc(this._config.entity)} non trovata (serve Unipol Move 0.3.0 o successiva)</div>`;
     } else {
-      const list = st.attributes.fatture || [];
+      const list = (st.attributes.fatture || []).filter(f => this._config.documenti !== "rendiconti" || f.transiti);
       const pend = st.attributes.da_addebitare || {};
       const years = new Map();
       for (const f of list) {
@@ -109,7 +110,7 @@ class UnipolMoveCard extends HTMLElement {
         years.get(y).push(f);
       }
       if (this._open === null) this._open = new Set(years.size ? [[...years.keys()][0]] : []);
-      const pending = pend.transiti
+      const pending = this._config.documenti !== "fatture" && pend.transiti
         ? `<div class="inv pending">
             <div class="info">
               <div class="headline">Prossimo addebito · ${this._eur(pend.importo)}</div>
@@ -122,12 +123,13 @@ class UnipolMoveCard extends HTMLElement {
         const fixed = fs.reduce((a, f) => a + (Number(f.costi_fissi) || 0), 0);
         const known = fs.some((f) => f.costi_fissi !== null && f.costi_fissi !== undefined);
         const open = this._open.has(y) ? "open" : "";
+        const reports = this._config.documenti === "rendiconti";
         return `<details data-year="${this._esc(y)}" ${open}>
-          <summary>${this._esc(y)} · ${fs.length} ${fs.length === 1 ? "fattura" : "fatture"} · ${this._eur(tot)}${known ? `<span class="fixed">di cui costi fissi ${this._eur(fixed)}</span>` : ""}</summary>
+          <summary>${this._esc(y)} · ${fs.length} ${reports ? (fs.length === 1 ? "rendiconto" : "rendiconti") : (fs.length === 1 ? "fattura" : "fatture")}${reports ? "" : ` · ${this._eur(tot)}${known ? `<span class="fixed">di cui costi fissi ${this._eur(fixed)}</span>` : ""}`}</summary>
           ${fs.map((f) => this._invoice(f)).join("")}
         </details>`;
       }).join("");
-      body = pending + (groups || '<div class="empty">Nessuna fattura negli ultimi 12 mesi</div>');
+      body = pending + (groups || `<div class="empty">${this._config.documenti === "rendiconti" ? "Nessun rendiconto disponibile" : "Nessuna fattura disponibile"}</div>`);
     }
     this.shadowRoot.innerHTML = `<ha-card header="${title}"><div class="list">${body}</div>
       <div class="note">Totali dalle fatture ufficiali; costi fissi = totale − pedaggi. La fattura originale e il rendiconto dei transiti sono documenti distinti.</div></ha-card>${this._style()}`;
@@ -146,10 +148,10 @@ class UnipolMoveCard extends HTMLElement {
     const state = f.stato ? ` · <span class="${/ADDEBITAT|PAGAT/i.test(f.stato) ? "ok" : "due"}">${this._esc(String(f.stato).toLowerCase())}</span>` : "";
     const plates = (f.targhe || []).length ? " · " + f.targhe.map((t) => this._esc(t)).join(", ") : "";
     const num = this._esc(f.numero);
-    const original = f.pdf_disponibile
+    const original = this._config.documenti !== "rendiconti" && f.pdf_disponibile
       ? `<button data-num="${num}" data-dl="0" data-doc="fattura">Apri PDF</button><button data-num="${num}" data-dl="1" data-doc="fattura">Scarica PDF</button>`
       : "";
-    const buttons = f.transiti
+    const buttons = this._config.documenti !== "fatture" && f.transiti
       ? `<button data-num="${num}" data-dl="0">Apri rendiconto</button><button data-num="${num}" data-dl="1">Scarica rendiconto</button>`
       : "";
     return `
