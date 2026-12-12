@@ -10,11 +10,11 @@ const Card=registry.get('unipol-move-card');
 function card() { const c=new Card(); c._config={entity:'sensor.unipol_move_storico_fatture'}; c.isConnected=true; return c; }
 test('original invoices without tolls retain open and download actions',()=>{
  const html=card()._invoice({numero:'123',pdf_disponibile:true,transiti:0,scadenza:'2026-12-22'});
- assert.match(html,/Apri fattura/);assert.match(html,/Scarica fattura/);assert.match(html,/Scadenza: 22\/12\/2026/);assert.doesNotMatch(html,/Apri rendiconto/);
+ assert.match(html,/Apri PDF/);assert.match(html,/Scarica PDF/);assert.match(html,/Scadenza: 22\/12\/2026/);assert.doesNotMatch(html,/Apri rendiconto/);
 });
 test('original invoice and toll report remain distinct',()=>{
  const html=card()._invoice({numero:'123',pdf_disponibile:true,transiti:1,targhe:[]});
- assert.match(html,/data-doc="fattura"/);assert.match(html,/Apri rendiconto/);assert.match(html,/Scarica rendiconto/);
+ assert.equal((html.match(/class="action-pair"/g)||[]).length,2);assert.match(html,/data-doc="fattura">Apri PDF/);assert.match(html,/data-doc="fattura">Scarica PDF/);assert.match(html,/Apri rendiconto/);assert.match(html,/Scarica rendiconto/);
 });
 test('signed download preserves path and rejects cross-origin signatures',async()=>{
  const c=card();let clicked=null;const path='/api/unipol_move/fattura/sensor.unipol_move_storico_fatture/123';

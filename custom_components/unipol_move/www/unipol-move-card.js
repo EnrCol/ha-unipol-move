@@ -147,7 +147,7 @@ class UnipolMoveCard extends HTMLElement {
     const plates = (f.targhe || []).length ? " · " + f.targhe.map((t) => this._esc(t)).join(", ") : "";
     const num = this._esc(f.numero);
     const original = f.pdf_disponibile
-      ? `<button data-num="${num}" data-dl="0" data-doc="fattura">Apri fattura</button><button data-num="${num}" data-dl="1" data-doc="fattura">Scarica fattura</button>`
+      ? `<button data-num="${num}" data-dl="0" data-doc="fattura">Apri PDF</button><button data-num="${num}" data-dl="1" data-doc="fattura">Scarica PDF</button>`
       : "";
     const buttons = f.transiti
       ? `<button data-num="${num}" data-dl="0">Apri rendiconto</button><button data-num="${num}" data-dl="1">Scarica rendiconto</button>`
@@ -160,7 +160,7 @@ class UnipolMoveCard extends HTMLElement {
           ${f.scadenza ? `<div class="sub">Scadenza: ${this._esc(this._date(f.scadenza))}</div>` : ""}
           <div class="sub">${split}</div>
         </div>
-        <div class="actions">${original}${buttons}</div>
+        <div class="actions">${original ? `<div class="action-pair">${original}</div>` : ""}${buttons ? `<div class="action-pair">${buttons}</div>` : ""}</div>
       </div>`;
   }
 
@@ -498,19 +498,23 @@ class UnipolMoveCard extends HTMLElement {
       summary::-webkit-details-marker { display: none; }
       summary::before { content: "▸"; display: inline-block; width: 1.1em; transition: transform .15s; }
       details[open] summary::before { transform: rotate(90deg); }
-      .inv { display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-        padding: 10px 0; border-bottom: 1px solid var(--divider-color); }
+      .inv { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+        padding: 12px 0; border-bottom: 1px solid var(--divider-color); }
       .inv:last-child { border-bottom: none; }
       .inv.pending { margin: 0 8px 8px; padding: 10px 12px; border: none; border-radius: 8px;
         background: rgba(255,166,0,.12); border-left: 3px solid #ffa600; }
       .info { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
       .headline { font-weight: 500; }
       .sub { font-size: .85em; color: var(--secondary-text-color); margin-top: 2px; }
-      .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-        flex: 1 1 300px; min-width: 0; gap: 8px; }
+      .actions { display: flex; flex-direction: column; align-items: flex-end;
+        flex: 0 1 auto; min-width: 0; max-width: 100%; gap: 8px; margin-left: auto; }
       .actions:empty { display: none; }
-      .actions button { min-width: 0; min-height: 40px; white-space: normal; overflow-wrap: anywhere; }
-      .actions button:only-child { grid-column: 1 / -1; }
+      .action-pair { display: flex; justify-content: flex-end; flex-wrap: wrap;
+        max-width: 100%; gap: 8px; }
+      .actions button { box-sizing: border-box; min-width: 0; max-width: 100%;
+        min-height: 38px; padding: 9px 12px; border-radius: 8px; color: white;
+        font-size: 16px; line-height: 20px; font-weight: 400;
+        white-space: normal; overflow-wrap: anywhere; }
       button { background: var(--primary-color); color: var(--text-primary-color, #fff); border: none;
         border-radius: 6px; padding: 8px 12px; font: inherit; font-size: .9em; cursor: pointer; }
       button:hover { filter: brightness(1.1); }
