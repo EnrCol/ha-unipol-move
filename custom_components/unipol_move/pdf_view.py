@@ -132,5 +132,6 @@ class UnipolMoveInvoiceView(HomeAssistantView):
                 "Content-Disposition": f'attachment; filename="UnipolMove_Fattura_{number}.pdf"',
                 "Cache-Control": "private, no-store",
                 "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
             },
         )

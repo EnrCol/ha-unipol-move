@@ -50,7 +50,10 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
     hass.http.register_view(UnipolMoveReportView())
     hass.http.register_view(UnipolMoveInvoiceView())
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False)]
+        [
+            StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False),
+            StaticPathConfig("/unipol_move/pdfjs", str(CARD_FILE.parent / "pdfjs"), cache_headers=True),
+        ]
     )
     version = (await hass.async_add_executor_job(CARD_FILE.stat)).st_mtime_ns
     add_extra_js_url(hass, f"{CARD_URL}?v={version}")

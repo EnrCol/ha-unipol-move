@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const registry = new Map();
+const window = {location:{origin:'https://ha.example.test'}};
+const sandbox={HTMLElement:class{},customElements:{get:key=>registry.get(key),define:(key,cls)=>registry.set(key,cls)},window,URL,setTimeout,clearTimeout,console};
+vm.runInNewContext(readFileSync(new URL('../custom_components/unipol_move/www/unipol-move-card.js',import.meta.url),'utf8'),sandbox);
+const Card=registry.get('unipol-move-card');
+function card() { const c=new Card(); c._config={entity:'sensor.unipol_move_storico_fatture'}; c.isConnected=true; return c; }
+test('original invoices without tolls retain open and download actions',()=>{
+ const html=card()._invoice({numero:'123',pdf_disponibile:true,transiti:0,scadenza:'2026-12-22'});
+ assert.match(html,/Apri fattura/);assert.match(html,/Scarica fattura/);assert.match(html,/Scadenza: 22\/12\/2026/);assert.doesNotMatch(html,/Apri rendiconto/);
+});
+test('original invoice and toll report remain distinct',()=>{
+ const html=card()._invoice({numero:'123',pdf_disponibile:true,transiti:1,targhe:[]});
+ assert.match(html,/data-doc="fattura"/);assert.match(html,/Apri rendiconto/);assert.match(html,/Scarica rendiconto/);
+});
+test('signed download preserves path and rejects cross-origin signatures',async()=>{
+ const c=card();let clicked=null;const path='/api/unipol_move/fattura/sensor.unipol_move_storico_fatture/123';
+ c._clickDownload=(url,name)=>{clicked={url,name};};c._hass={callWS:async req=>{assert.equal(req.expires,120);assert.equal(req.path,path+'?download=1');return {path:req.path+'&authSig=example'};}};
+ await c._downloadSigned(path,'fattura.pdf',c._config.entity);assert.equal(clicked.url,path+'?download=1&authSig=example');
+ c._hass.callWS=async()=>({path:'//evil.example'+path+'?download=1&authSig=example'});await assert.rejects(c._downloadSigned(path,'fattura.pdf',c._config.entity));
+ c._hass.callWS=async()=>({path:'/other?download=1&authSig=example'});await assert.rejects(c._downloadSigned(path,'fattura.pdf',c._config.entity));
+});

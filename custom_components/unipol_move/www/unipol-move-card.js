@@ -21,6 +21,7 @@ const UM_MONTHS = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
 class UnipolMoveCard extends HTMLElement {
   setConfig(config) {
     const inv = String(config.vista || "").toLowerCase() === "fatture";
+    this._key = undefined;
     this._config = { entity: inv ? UM_INVOICE_ENTITY : UM_DEFAULT_ENTITY, righe: 15, ...config };
     this._invoices = inv;
     this._open = null;
@@ -146,7 +147,7 @@ class UnipolMoveCard extends HTMLElement {
     const plates = (f.targhe || []).length ? " · " + f.targhe.map((t) => this._esc(t)).join(", ") : "";
     const num = this._esc(f.numero);
     const original = f.pdf_disponibile
-      ? `<button data-num="${num}" data-dl="1" data-doc="fattura">Scarica fattura</button>`
+      ? `<button data-num="${num}" data-dl="0" data-doc="fattura">Apri fattura</button><button data-num="${num}" data-dl="1" data-doc="fattura">Scarica fattura</button>`
       : "";
     const buttons = f.transiti
       ? `<button data-num="${num}" data-dl="0">Apri rendiconto</button><button data-num="${num}" data-dl="1">Scarica rendiconto</button>`
@@ -164,47 +165,258 @@ class UnipolMoveCard extends HTMLElement {
   }
 
   async _pdf(numero, download, btn, original = false) {
-    const key = numero + download + original;
+    const key = `${numero}:${download}:${original}`;
     if (this._busy.has(key)) return;
     this._busy.add(key);
     const label = btn.textContent;
+    const entity = this._config.entity;
+    const path = original
+      ? `/api/unipol_move/fattura/${encodeURIComponent(entity)}/${encodeURIComponent(numero)}`
+      : `/api/unipol_move/rendiconto/${encodeURIComponent(numero)}`;
+    const filename = `UnipolMove_${original ? "Fattura" : "Rendiconto"}_${String(numero).replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
     btn.textContent = "Attendere…";
     btn.disabled = true;
-    // La finestra va aperta subito, altrimenti il browser la blocca come popup
-    const win = download ? null : window.open("", "_blank");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
     try {
-      const path = original
-        ? `/api/unipol_move/fattura/${encodeURIComponent(this._config.entity)}/${encodeURIComponent(numero)}`
-        : `/api/unipol_move/rendiconto/${encodeURIComponent(numero)}${download ? "?download=1" : ""}`;
-      const resp = await this._hass.fetchWithAuth(path);
-      if (!resp.ok) throw new Error((await resp.text()) || `HTTP ${resp.status}`);
-      if (original && !/^application\/pdf(?:;|$)/i.test(resp.headers.get("Content-Type") || "")) throw new Error("Risposta non PDF");
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
       if (download) {
-        const m = (resp.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = m ? m[1] : `UnipolMove_${numero}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      } else if (win) {
-        win.location.href = url;
-      } else {
-        window.open(url, "_blank");
+        try {
+          await this._downloadSigned(path, filename, entity);
+          return;
+        } catch (_error) {
+          // Older clients may not support signed paths. Use authenticated blob download.
+        }
       }
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
+      const resp = await this._hass.fetchWithAuth(path + (download ? "?download=1" : ""), {cache:"no-store", signal:controller.signal});
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if ((resp.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase() !== "application/pdf") throw new Error("Risposta non PDF");
+      const blob = await resp.blob();
+      if (blob.size < 5 || new TextDecoder("ascii").decode(await blob.slice(0,5).arrayBuffer()) !== "%PDF-") throw new Error("Contenuto PDF non valido");
+      if (entity !== this._config.entity || !this.isConnected) return;
+      if (download) {
+        const url = URL.createObjectURL(blob);
+        try { this._clickDownload(url, filename); } finally { setTimeout(() => URL.revokeObjectURL(url), 120000); }
+      } else {
+        await this._viewPdfWithPdfJs(blob, `${original ? "Fattura" : "Rendiconto"} UnipolMove ${numero}`);
+      }
     } catch (err) {
-      if (win) win.close();
       this.dispatchEvent(new CustomEvent("hass-notification", {
-        detail: { message: `PDF non disponibile: ${err.message || err}` }, bubbles: true, composed: true }));
+        detail: { message: `PDF non disponibile: ${controller.signal.aborted ? "Timeout" : err.message || "Errore"}` }, bubbles: true, composed: true }));
     } finally {
+      clearTimeout(timeout);
       btn.textContent = label;
       btn.disabled = false;
       this._busy.delete(key);
     }
   }
+
+  _clickDownload(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noreferrer";
+    a.referrerPolicy = "no-referrer";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    try { a.click(); } finally { a.remove(); }
+  }
+
+  async _downloadSigned(path, filename, entity) {
+    let timer;
+    let result;
+    try {
+      result = await Promise.race([
+        this._hass.callWS({type:"auth/sign_path", path:path + "?download=1", expires:120}),
+        new Promise((_, reject) => {timer = setTimeout(() => reject(new Error("Timeout firma URL")), 15000);})
+      ]);
+    } finally { clearTimeout(timer); }
+    if (!result || typeof result.path !== "string" || !result.path.startsWith("/")) throw new Error("Firma non valida");
+    const url = new URL(result.path, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname !== path || url.searchParams.get("download") !== "1" || !url.searchParams.get("authSig")) throw new Error("Firma non valida");
+    if (entity !== this._config.entity || !this.isConnected) throw new Error("Card cambiata");
+    this._clickDownload(url.pathname + url.search, filename);
+  }
+
+  async _loadPdfJs() {
+    // Bundled PDF.js: no external CDN or third-party requests.
+    if (!UnipolMoveCard._pdfJsPromise) {
+      UnipolMoveCard._pdfJsPromise = import(
+        "/unipol_move/pdfjs/pdf.min.mjs?v=4.10.38"
+      ).then((pdfjs) => {
+        pdfjs.GlobalWorkerOptions.workerSrc =
+          "/unipol_move/pdfjs/pdf.worker.min.mjs?v=4.10.38";
+        return pdfjs;
+      }).catch((error) => {
+        UnipolMoveCard._pdfJsPromise = null;
+        throw error;
+      });
+    }
+    return UnipolMoveCard._pdfJsPromise;
+  }
+
+  async _viewPdfWithPdfJs(pdfBlob, title) {
+    // Native dialog stays in the same Android WebView; no external browser,
+    // no blob: navigation and no publicly accessible file URL.
+    if (this._pdfViewerDialog && this._pdfViewerDialog.open) {
+      this._pdfViewerDialog.close();
+    }
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = [
+      "dialog{box-sizing:border-box;width:min(96vw,950px);height:min(94dvh,1050px);",
+      "max-width:96vw;max-height:94vh;padding:0;border:1px solid var(--divider-color);",
+      "border-radius:12px;background:var(--card-background-color,#fff);",
+      "color:var(--primary-text-color,#222);box-shadow:0 12px 42px #0005}",
+      "dialog::backdrop{background:#0009}",
+      ".panel{height:100%;display:flex;flex-direction:column;min-height:0}",
+      ".top{display:flex;align-items:center;justify-content:space-between;",
+      "gap:12px;padding:11px 14px;border-bottom:1px solid var(--divider-color)}",
+      ".heading{font-weight:600;font-size:1em;overflow-wrap:anywhere}",
+      ".controls{display:flex;align-items:center;justify-content:center;gap:8px;",
+      "padding:9px;border-bottom:1px solid var(--divider-color);flex-wrap:wrap}",
+      "button{border:1px solid var(--divider-color);border-radius:8px;",
+      "background:var(--secondary-background-color,#f5f5f5);",
+      "color:var(--primary-text-color,#222);font:inherit;min-width:38px;",
+      "min-height:40px;padding:6px 12px;cursor:pointer}",
+      "button:disabled{opacity:.45;cursor:wait}",
+      ".scroll{flex:1;min-height:0;overflow:auto;background:#7773;text-align:center;",
+      "padding:10px;box-sizing:border-box}",
+      "canvas{display:block;margin:0 auto;max-width:none;background:white;box-shadow:0 2px 8px #0003}",
+      ".status{padding:7px 12px;font-size:.85em;color:var(--secondary-text-color)}",
+      "@media(max-width:480px){.top{padding:7px 10px}.controls{gap:5px;padding:6px}",
+      "button{padding:5px 9px;min-width:35px}.scroll{padding:4px}}"
+    ].join("");
+    const dialog = document.createElement("dialog");
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    const top = document.createElement("div");
+    top.className = "top";
+    const heading = document.createElement("div");
+    heading.className = "heading";
+    heading.textContent = title;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "Chiudi";
+    close.addEventListener("click", () => dialog.close());
+    top.append(heading, close);
+
+    const controls = document.createElement("div");
+    controls.className = "controls";
+    const makeButton = (text, handler) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.addEventListener("click", handler);
+      return button;
+    };
+    const prev = makeButton("‹", () => { if (pageNumber > 1 && !busy) { pageNumber--; void render(); } });
+    const indicator = document.createElement("span");
+    indicator.textContent = "—";
+    const next = makeButton("›", () => {
+      if (pdfDocument && pageNumber < pdfDocument.numPages && !busy) {
+        pageNumber++;
+        void render();
+      }
+    });
+    const minus = makeButton("−", () => {
+      if (!busy && zoom > 0.6) { zoom = Math.max(0.6, zoom - 0.2); void render(); }
+    });
+    const plus = makeButton("+", () => {
+      if (!busy && zoom < 2.4) { zoom = Math.min(2.4, zoom + 0.2); void render(); }
+    });
+    controls.append(prev, indicator, next, minus, plus);
+
+    const scroll = document.createElement("div");
+    scroll.className = "scroll";
+    const canvas = document.createElement("canvas");
+    scroll.appendChild(canvas);
+    const status = document.createElement("div");
+    status.className = "status";
+    status.setAttribute("role", "status");
+    status.textContent = "Caricamento visualizzatore PDF…";
+    panel.append(top, controls, scroll, status);
+    dialog.appendChild(panel);
+    root.append(style, dialog);
+    document.body.appendChild(host);
+    this._pdfViewerDialog = dialog;
+
+    let pdfDocument = null;
+    let loadingTask = null;
+    let pageNumber = 1;
+    let zoom = 1;
+    let busy = false;
+    let closed = false;
+    let renderTask = null;
+
+    const render = async () => {
+      if (closed || busy || !pdfDocument) return;
+      busy = true;
+      prev.disabled = next.disabled = minus.disabled = plus.disabled = true;
+      status.textContent = "Rendering pagina…";
+      try {
+        const page = await pdfDocument.getPage(pageNumber);
+        if (closed) return;
+        const base = page.getViewport({ scale: 1 });
+        const fit = Math.min(1.8, Math.max(0.4, (scroll.clientWidth - 18) / base.width));
+        const viewport = page.getViewport({ scale: fit * zoom });
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.ceil(viewport.width * ratio);
+        canvas.height = Math.ceil(viewport.height * ratio);
+        canvas.style.width = viewport.width + "px";
+        canvas.style.height = viewport.height + "px";
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Canvas non disponibile");
+        renderTask = page.render({
+          canvasContext: context,
+          viewport,
+          transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
+        });
+        await renderTask.promise;
+        if (!closed) {
+          indicator.textContent = pageNumber + " / " + pdfDocument.numPages;
+          status.textContent = "Zoom " + Math.round(zoom * 100) + "%";
+          scroll.scrollTop = 0;
+        }
+      } catch (error) {
+        if (!closed) status.textContent = "Errore di rendering. Usa Scarica PDF.";
+      } finally {
+        busy = false;
+        if (!closed) {
+          prev.disabled = pageNumber <= 1;
+          next.disabled = !pdfDocument || pageNumber >= pdfDocument.numPages;
+          minus.disabled = zoom <= 0.6;
+          plus.disabled = zoom >= 2.4;
+        }
+      }
+    };
+
+    dialog.addEventListener("close", () => {
+      closed = true;
+      if (renderTask) renderTask.cancel();
+      if (loadingTask) void loadingTask.destroy().catch(() => {});
+      host.remove();
+      if (this._pdfViewerDialog === dialog) this._pdfViewerDialog = null;
+    }, { once: true });
+    dialog.showModal();
+
+    try {
+      const pdfjs = await this._loadPdfJs();
+      if (closed) return;
+      status.textContent = "Caricamento fattura…";
+      loadingTask = pdfjs.getDocument({ data: new Uint8Array(await pdfBlob.arrayBuffer()), isEvalSupported: false, enableXfa: false });
+      pdfDocument = await loadingTask.promise;
+      if (closed) return;
+      await render();
+    } catch (_error) {
+      if (!closed) {
+        status.textContent =
+          "PDF.js non disponibile o documento non leggibile. Chiudi e usa Scarica PDF.";
+        status.style.color = "var(--error-color,#c33)";
+      }
+    }
+  }
+
 
   // ---------- vista movimenti ----------
   _render() {
