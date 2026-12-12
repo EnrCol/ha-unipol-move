@@ -19,3 +19,17 @@ reinvia_fatture:
     al:
       selector:
         date:
+download_invoices:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: unipol_move
+    directory:
+      required: true
+      selector:
+        text:
+    invoice_number:
+      selector:
+        text:

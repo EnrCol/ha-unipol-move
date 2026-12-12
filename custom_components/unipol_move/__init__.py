@@ -16,10 +16,13 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.exceptions import ServiceValidationError
 
 from .api import UnipolMoveApi
 from .const import CONF_CONTRACT_ID, DOMAIN, SERVICE_RESEND_INVOICES, SERVICE_RESEND_MOVEMENTS
 from .coordinator import UnipolMoveConfigEntry, UnipolMoveCoordinator
+from .invoice_archive import async_archive_invoices
 from .pdf_view import UnipolMoveInvoiceView, UnipolMoveReportView
 
 PLATFORMS = [Platform.SENSOR]
@@ -97,6 +100,22 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     sent += 1
         return {"inviate": sent}
 
+    async def download_invoices(call: ServiceCall) -> ServiceResponse:
+        entry = hass.config_entries.async_get_entry(call.data["config_entry_id"])
+        if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
+            raise ServiceValidationError("Contratto Unipol Move non disponibile")
+        return await async_archive_invoices(
+            hass, entry.runtime_data, call.data["directory"], call.data.get("invoice_number")
+        )
+
+    async_register_admin_service(
+        hass, DOMAIN, "download_invoices", download_invoices,
+        vol.Schema({
+            vol.Required("config_entry_id"): cv.string,
+            vol.Required("directory"): cv.string,
+            vol.Optional("invoice_number"): cv.string,
+        }), SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN, SERVICE_RESEND_MOVEMENTS, resend_movements, RESEND_SCHEMA, SupportsResponse.OPTIONAL
     )

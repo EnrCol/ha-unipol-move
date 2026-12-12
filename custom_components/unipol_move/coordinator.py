@@ -187,6 +187,7 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
         # Ultimi dati scaricati, salvati su disco: servono quando il portale è giù
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._document_lock = asyncio.Lock()
+        self.invoice_archive_lock = asyncio.Lock()
         self._due_store: Store[dict[str, str | None]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.due_dates")
         self._due_dates: dict[str, str | None] | None = None
         self._raw_invoices: list[dict] | None = None
@@ -222,13 +223,27 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
         """Serialize use of the portal session with polling; update metadata without rescheduling it."""
         async with self._document_lock:
             pdf = await self.api.get_invoice_pdf(invoice["id_documento"])
-            await self._async_record_due_date(invoice, pdf)
-            if self.data:
-                for current in self.data.official:
-                    if current.get("id_documento") == invoice["id_documento"]:
-                        current["scadenza"] = invoice.get("scadenza")
-                self.async_update_listeners()
+            await self._async_update_document_metadata(invoice, pdf)
             return pdf
+
+    async def async_read_document_metadata(self, invoice: dict, pdf: bytes) -> None:
+        """Enrich an invoice from an already archived PDF, without a portal request."""
+        async with self._document_lock:
+            await self._async_update_document_metadata(invoice, pdf)
+
+    async def _async_update_document_metadata(self, invoice: dict, pdf: bytes) -> None:
+        previous = invoice.get("scadenza")
+        await self._async_record_due_date(invoice, pdf)
+        changed = previous != invoice.get("scadenza")
+        if self.data:
+            for current in self.data.official:
+                if current.get("id_documento") == invoice["id_documento"]:
+                    due = invoice.get("scadenza")
+                    if current.get("scadenza") != due:
+                        current["scadenza"] = due
+                        changed = True
+            if changed:
+                self.async_update_listeners()
 
     async def _async_update_data(self) -> UnipolMoveData:
         async with self._document_lock:

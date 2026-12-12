@@ -126,6 +126,24 @@
           "description": "Ultima data di emissione inclusa (facoltativo)"
         }
       }
+    },
+    "download_invoices": {
+      "name": "Archivia fatture",
+      "description": "Scarica le fatture originali mancanti nella cartella indicata, senza sovrascrivere i PDF esistenti.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Contratto",
+          "description": "Voce di configurazione Unipol Move."
+        },
+        "directory": {
+          "name": "Cartella archivio",
+          "description": "Sottocartella media/share esistente con file di controllo .ha-invoice-archive."
+        },
+        "invoice_number": {
+          "name": "Numero fattura",
+          "description": "Facoltativo: limita l'archiviazione a una fattura."
+        }
+      }
     }
   }
 }

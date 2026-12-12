@@ -90,6 +90,19 @@ I pulsanti **Apri rendiconto** / **Scarica rendiconto** generano dal portale il 
 di quella fattura. I rendiconti delle fatture già emesse restano salvati in
 `/config/unipol_move/rendiconti/`.
 
+## Archiviazione delle fatture originali
+
+L’azione `unipol_move.download_invoices` è utilizzabile dagli amministratori e dalle automazioni di Home Assistant. La destinazione è una cartella esistente sotto `/media`, `/share` o una directory media configurata in Home Assistant (anche uno storage di rete). Nella radice dell’archivio crea una volta il file `.ha-invoice-archive`, contenente la sola parola `unipol_move`: è un controllo per non scrivere nel mount point locale se il NAS non è raggiungibile. Non viene creata una cartella alternativa.
+
+```yaml
+action: unipol_move.download_invoices
+data:
+  config_entry_id: "{{ config_entry_id('sensor.unipol_move_storico_fatture') }}"
+  directory: /share/fatture_unipolmove
+```
+
+Sostituisci entità e cartella con quelle effettive. L’azione accetta anche `invoice_number` per una singola fattura e restituisce, se richiesta una risposta, i conteggi `saved`, `present`, `failed`, `skipped` e le scadenze trovate. I file sono organizzati per contratto e anno di emissione; quelli già presenti vengono letti, non riscaricati o sovrascritti. Una fattura non leggibile non viene sostituita automaticamente. Il PDF rendiconto resta separato. Usa un’automazione a orario o al cambiamento dello storico fatture, senza imporre calendari o notifiche a tutti gli utenti.
+
 ## Eventi e azioni (per le automazioni)
 
 L'integrazione lancia due eventi, utili per esempio per registrare le spese in un altro sistema

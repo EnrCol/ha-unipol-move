@@ -126,6 +126,24 @@
           "description": "Last issue date included (optional)"
         }
       }
+    },
+    "download_invoices": {
+      "name": "Archive invoices",
+      "description": "Download missing original invoices to the selected directory without overwriting existing PDFs.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Contract",
+          "description": "Unipol Move configuration entry."
+        },
+        "directory": {
+          "name": "Archive directory",
+          "description": "Existing media/share subdirectory containing the .ha-invoice-archive marker."
+        },
+        "invoice_number": {
+          "name": "Invoice number",
+          "description": "Optional: archive only one invoice."
+        }
+      }
     }
   }
 }
