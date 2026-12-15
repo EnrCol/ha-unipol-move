@@ -96,6 +96,7 @@ def _inv_attrs(inv: dict | None) -> dict[str, Any]:
         "costi_fissi": inv["costi_fissi"],
         "transiti": inv["transiti"],
         "soste": inv["soste"],
+        "movimenti": inv["movimenti"],
         "dal": _iso(inv["dal"]),
         "al": _iso(inv["al"]),
         "targhe": inv["targhe"],
