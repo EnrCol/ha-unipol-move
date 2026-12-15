@@ -13,7 +13,7 @@ ENV_URL = f"{BASE_URL}/app/config/environment.json"
 LOGIN_URL = f"{BASE_URL}/login"
 LOGIN_PAGE = f"{BASE_URL}/app/login"
 MOVEMENTS_URL = (
-    f"{BASE_URL}/api/ut/prv/unipolmove/portale-tlpd/servizi-mobilita/v6/contratti/{{contract}}/movimenti"
+    f"{BASE_URL}/api/ut/prv/unipolmove/portale-tlpd/servizi-mobilita/v7/contratti/{{contract}}/movimenti"
 )
 REPORT_URL = (
     f"{BASE_URL}/api/us/prv/tpd/telepedaggio-us/post-vendita/v1/contratti/{{contract}}/movimenti/stampa"
@@ -38,8 +38,8 @@ USER_AGENT = (
 
 # I transiti arrivano sul portale con qualche ora di ritardo: ogni 3 ore basta.
 UPDATE_INTERVAL = timedelta(hours=3)
-PAGE_SIZE = 100
-MAX_PAGES = 10
+PAGE_SIZE = 500
+MAX_PAGES = 6
 # Movimenti tenuti negli attributi per la card
 CARD_MOVEMENTS = 200
 

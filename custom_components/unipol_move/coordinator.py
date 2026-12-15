@@ -38,6 +38,25 @@ def _sum(movs: list[dict]) -> float:
     return round(sum(m["importo"] or 0 for m in movs), 2)
 
 
+# Cambia quando cambia il modo di scaricare i movimenti: all'aggiornamento non si annuncia lo storico
+EVENTS_VERSION = 2
+# I movimenti più vecchi di così non vengono annunciati come nuovi (sono recuperi dello storico)
+MAX_EVENT_AGE_DAYS = 30
+
+# Categorie di movimento che non sono pedaggi (vedi api._KIND_CATEGORIES)
+PARKING_CATEGORIES = ("parcheggio", "area_c", "traghetto")
+
+
+def is_parking(mov: dict) -> bool:
+    return mov.get("categoria") in PARKING_CATEGORIES
+
+
+def _split(movs: list[dict]) -> tuple[float, float]:
+    """(pedaggi, parcheggi e altri servizi) di un gruppo di movimenti."""
+    parking = [m for m in movs if is_parking(m)]
+    return round(_sum(movs) - _sum(parking), 2), _sum(parking)
+
+
 @dataclass
 class UnipolMoveData:
     """Movimenti normalizzati (più recenti prima) e dati grezzi per la diagnostica."""
@@ -94,7 +113,7 @@ class UnipolMoveData:
 
     # ---- fatture (ricostruite dai movimenti con numeroFattura) ----
     def invoices(self) -> list[dict]:
-        """Fatture ufficiali (se disponibili) con la parte pedaggi e la parte costi fissi."""
+        """Fatture ufficiali (se disponibili) con la parte pedaggi, parcheggi e costi fissi."""
         groups: dict[str, list[dict]] = defaultdict(list)
         for m in self.movements:
             if m.get("fattura"):
@@ -110,19 +129,23 @@ class UnipolMoveData:
             movs = groups.get(inv["numero"], [])
             seen.add(inv["numero"])
             if movs or (inv["competenza"] and inv["competenza"] >= covered_from):
-                tolls = _sum(movs)
-                fixed = round(inv["totale"] - tolls, 2)
+                tolls, parking = _split(movs)
+                fixed = round(inv["totale"] - tolls - parking, 2)
             else:
-                tolls = fixed = None
-            out.append(inv | _movs_info(movs) | {"importo": inv["totale"], "pedaggi": tolls, "costi_fissi": fixed})
+                tolls = parking = fixed = None
+            out.append(inv | _movs_info(movs) | {
+                "importo": inv["totale"], "pedaggi": tolls, "parcheggi": parking, "costi_fissi": fixed,
+            })
         # Senza elenco ufficiale (o fatture non ancora presenti): ricostruzione dai soli movimenti
         for number, movs in groups.items():
             if number in seen:
                 continue
             info = _movs_info(movs)
             al = info["al"]
+            tolls, parking = _split(movs)
             out.append(info | {
-                "numero": number, "importo": _sum(movs), "totale": None, "pedaggi": _sum(movs), "costi_fissi": None,
+                "numero": number, "importo": _sum(movs), "totale": None, "pedaggi": tolls, "parcheggi": parking,
+                "costi_fissi": None,
                 "data": None, "competenza": f"{al.year}-{al.month:02d}" if al else "", "stato": None,
                 "tipologia": "FATTURA", "id_documento": None,
             })
@@ -290,6 +313,7 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
                 "updated": updated.isoformat(),
                 "visti_movimenti": sorted(self._seen_movements or []),
                 "visti_fatture": sorted(self._seen_invoices or []),
+                "versione_eventi": EVENTS_VERSION,
             }
         )
         return data
@@ -303,9 +327,17 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
         """
         if self._seen_movements is None:
             cached = await self._store.async_load() or {}
-            if "visti_movimenti" in cached:
+            if "visti_movimenti" in cached and cached.get("versione_eventi") == EVENTS_VERSION:
                 self._seen_movements = set(cached["visti_movimenti"])
                 self._seen_invoices = set(cached.get("visti_fatture") or [])
+            elif "visti_movimenti" in cached:
+                # Aggiornamento da una versione precedente: lo scaricamento dei movimenti è cambiato
+                # (endpoint v7, tutte le pagine), quindi arrivano movimenti "mai visti" che in realtà
+                # sono vecchi o già annunciati. Si segnano come visti senza lanciare eventi.
+                self._seen_movements = set(cached["visti_movimenti"]) | {m["chiave"] for m in data.movements}
+                self._seen_invoices = set(cached.get("visti_fatture") or []) | {i["numero"] for i in data.official}
+                _LOGGER.info("Aggiornamento: %s movimenti segnati come già visti", len(self._seen_movements))
+                return
             else:
                 self._seen_movements = {m["chiave"] for m in data.movements}
                 self._seen_invoices = {i["numero"] for i in data.official}
@@ -313,7 +345,12 @@ class UnipolMoveCoordinator(DataUpdateCoordinator[UnipolMoveData]):
                 return
         for mov in sorted(data.movements, key=lambda m: m["data"] or datetime.min):
             if mov["chiave"] not in self._seen_movements:
-                self.fire_movement(mov)
+                # Un movimento "nuovo" ma vecchio di settimane è un recupero dello storico
+                # (pagine in più, sito che cambia formato): non va annunciato come nuovo.
+                if mov["data"] and (data.today - mov["data"].date()).days > MAX_EVENT_AGE_DAYS:
+                    _LOGGER.debug("Movimento del %s non annunciato: troppo vecchio", mov["data"].date())
+                else:
+                    self.fire_movement(mov)
                 self._seen_movements.add(mov["chiave"])
         for inv in data.invoices():
             if not inv.get("data") or inv["numero"] in self._seen_invoices or inv["costi_fissi"] is None:
@@ -403,6 +440,7 @@ def movement_event(mov: dict, contract: str) -> dict[str, Any]:
         "da": mov.get("da"),
         "a": mov.get("a"),
         "tipo": mov.get("tipo"),
+        "categoria": mov.get("categoria"),
         "fattura": mov.get("fattura"),
         "da_addebitare": mov.get("da_addebitare"),
         "descrizione": f"UnipolMove · {mov.get('tratta') or 'movimento'}",
@@ -420,6 +458,7 @@ def invoice_event(inv: dict, contract: str) -> dict[str, Any]:
         "data": inv["data"].isoformat() if inv.get("data") else None,
         "totale": inv.get("totale") if inv.get("totale") is not None else inv.get("importo"),
         "pedaggi": inv.get("pedaggi"),
+        "parcheggi": inv.get("parcheggi"),
         "costi_fissi": inv.get("costi_fissi"),
         "stato": inv.get("stato"),
         "scadenza": inv.get("scadenza"),
@@ -431,6 +470,7 @@ def _movs_info(movs: list[dict]) -> dict[str, Any]:
     dates = [m["data"] for m in movs if m.get("data")]
     return {
         "transiti": sum(1 for m in movs if m.get("da") or m.get("a")),
+        "soste": sum(1 for m in movs if is_parking(m)),
         "movimenti": len(movs),
         "dal": min(dates).date() if dates else None,
         "al": max(dates).date() if dates else None,

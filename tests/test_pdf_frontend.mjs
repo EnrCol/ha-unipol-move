@@ -35,3 +35,9 @@ test('report list excludes invoices without transits and keeps pending reports',
  c._config.documenti='rendiconti';c._renderInvoices();assert.match(c.shadowRoot.innerHTML,/REPORT123/);assert.doesNotMatch(c.shadowRoot.innerHTML,/INVOICE456|data-doc="fattura"/);assert.match(c.shadowRoot.innerHTML,/data-num="da_addebitare"/);assert.match(c.shadowRoot.innerHTML,/2026 · 1 rendiconto/);
  c._config.documenti='fatture';c._renderInvoices();assert.match(c.shadowRoot.innerHTML,/INVOICE456/);assert.doesNotMatch(c.shadowRoot.innerHTML,/data-num="da_addebitare"|Apri rendiconto|Scarica rendiconto/);
 });
+
+ test('parking-only invoices keep their report and original PDF actions',()=>{
+ const c=card(); c._config.documenti='rendiconti'; const f={numero:'PARK',anno:2026,pdf_disponibile:true,transiti:0,movimenti:1,soste:1,pedaggi:0,parcheggi:2,costi_fissi:1};
+ assert.match(c._invoice(f),/Apri rendiconto/);assert.match(c._invoice(f),/parcheggi/);assert.doesNotMatch(c._invoice(f),/data-doc="fattura"/);
+ c._open=null;c.shadowRoot={innerHTML:'',querySelectorAll:()=>[]};c._hass={states:{[c._config.entity]:{attributes:{fatture:[f]}}}};c._renderInvoices();assert.match(c.shadowRoot.innerHTML,/PARK/);
+ });

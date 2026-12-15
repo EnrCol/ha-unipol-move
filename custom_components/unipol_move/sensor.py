@@ -21,7 +21,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import CARD_MOVEMENTS, DOMAIN
-from .coordinator import UnipolMoveConfigEntry, UnipolMoveCoordinator, UnipolMoveData
+from .coordinator import UnipolMoveConfigEntry, UnipolMoveCoordinator, UnipolMoveData, _sum, is_parking
 
 EUR = "EUR"
 
@@ -41,6 +41,7 @@ def _mov_attrs(m: dict | None) -> dict[str, Any]:
         "data": _iso(m["data"]),
         "ingresso": _iso(m["ingresso"]),
         "tratta": m["tratta"],
+        "categoria": m.get("categoria"),
         "da": m["da"],
         "a": m["a"],
         "importo": m["importo"],
@@ -57,6 +58,7 @@ def _card_list(movs: list[dict]) -> list[dict]:
         {
             "data": _iso(m["data"]),
             "tratta": m["tratta"],
+            "categoria": m.get("categoria"),
             "importo": m["importo"],
             "targa": m["targa"],
             "fattura": m["fattura"],
@@ -92,8 +94,11 @@ def _inv_attrs(inv: dict | None) -> dict[str, Any]:
         "scadenza": inv.get("scadenza"),
         "importo": inv["importo"],
         "pedaggi": inv["pedaggi"],
+        "parcheggi": inv["parcheggi"],
         "costi_fissi": inv["costi_fissi"],
         "transiti": inv["transiti"],
+        "soste": inv["soste"],
+        "movimenti": inv["movimenti"],
         "dal": _iso(inv["dal"]),
         "al": _iso(inv["al"]),
         "targhe": inv["targhe"],
@@ -106,7 +111,20 @@ def _year_sum(d: UnipolMoveData, key: str) -> float:
 
 def _period_attrs(movs: list[dict]) -> dict[str, Any]:
     tolls = [m for m in movs if m.get("da") or m.get("a")]
-    return {"movimenti": len(movs), "transiti": len(tolls)}
+    parking = [m for m in movs if is_parking(m)]
+    return {"movimenti": len(movs), "transiti": len(tolls), "soste": len(parking), "parcheggi": _sum(parking)}
+
+
+def _parking_attrs(movs: list[dict]) -> dict[str, Any]:
+    parking = [m for m in movs if is_parking(m)]
+    return {
+        "soste": len(parking),
+        "elenco": [
+            {"data": _iso(m["data"]), "struttura": m["tratta"], "importo": m["importo"], "targa": m["targa"],
+             "da_addebitare": m["da_addebitare"]}
+            for m in parking
+        ],
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -168,6 +186,11 @@ SENSORS: tuple[UnipolMoveSensorDescription, ...] = (
         "da_addebitare", "mdi:cash-clock", lambda d: d.total_to_be_charged,
         lambda d: {"movimenti": len(d.to_be_charged)},
     ),
+    _money(
+        "parcheggi_mese", "mdi:parking",
+        lambda d: _sum([m for m in d.current_month if is_parking(m)]),
+        lambda d: _parking_attrs(d.current_month), reset="mese",
+    ),
     UnipolMoveSensorDescription(
         key="transiti_mese", translation_key="transiti_mese",
         native_unit_of_measurement="transiti", state_class=SensorStateClass.TOTAL, reset="mese", icon="mdi:counter",
@@ -195,6 +218,7 @@ SENSORS: tuple[UnipolMoveSensorDescription, ...] = (
         lambda d: {
             "fatture": len(d.invoices_in_year(d.today.year)),
             "pedaggi": _year_sum(d, "pedaggi"),
+            "parcheggi": _year_sum(d, "parcheggi"),
             "costi_fissi": _year_sum(d, "costi_fissi"),
         },
     ),
@@ -215,6 +239,7 @@ SENSORS: tuple[UnipolMoveSensorDescription, ...] = (
             "fatture": [_inv_attrs(i) for i in d.invoices()],
             "da_addebitare": {
                 "importo": d.total_to_be_charged,
+                "parcheggi": _sum([m for m in d.to_be_charged if is_parking(m)]),
                 "transiti": len(d.to_be_charged),
                 "dal": _iso(min((m["data"] for m in d.to_be_charged if m["data"]), default=None)),
                 "al": _iso(max((m["data"] for m in d.to_be_charged if m["data"]), default=None)),

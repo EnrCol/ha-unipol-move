@@ -11,9 +11,10 @@ dall'area clienti [UnipolMove](https://www.unipolmove.it).
 
 ## Cosa fa
 
-- Legge **tutti i transiti** degli ultimi 12 mesi: tratta, orario, importo, targa
+- Legge **tutti i movimenti** degli ultimi 12 mesi: pedaggi (tratta, orario, importo, targa)
+  e **parcheggi** pagati con il dispositivo (anche Area C e traghetti)
 - Legge le **fatture ufficiali** degli ultimi 3 anni e per ognuna separa
-  **pedaggi** e **costi fissi** (canone dei dispositivi)
+  **pedaggi**, **parcheggi** e **costi fissi** (canone dei dispositivi)
 - Totali per **mese**, **anno** e **ultimi 12 mesi**, anche **per targa** (più auto sullo stesso contratto)
 - Mostra quanto è **ancora da addebitare** sul conto
 - **Card per la plancia** con lo storico dei movimenti e delle fatture, con il rendiconto PDF
@@ -30,6 +31,7 @@ dall'area clienti [UnipolMove](https://www.unipolmove.it).
 | Pedaggi anno corrente | Totale dall'inizio dell'anno |
 | Pedaggi ultimi 12 mesi | Totale, con i mesi uno per uno e le tratte più frequenti negli attributi |
 | Transiti mese corrente | Numero di pedaggi del mese |
+| Parcheggi mese corrente | Spesa per i parcheggi del mese; numero di soste ed elenco negli attributi |
 | Da addebitare | Pedaggi non ancora addebitati sul conto |
 | Ultimo transito | Importo dell'ultimo pedaggio; tratta, orario e targa negli attributi |
 | Data ultimo transito | Quando è avvenuto l'ultimo pedaggio |
@@ -49,7 +51,9 @@ dall'area clienti [UnipolMove](https://www.unipolmove.it).
 | Pedaggi *TARGA* mese corrente | Uno per ogni targa trovata nei movimenti |
 | Pedaggi *TARGA* anno corrente | Utile per dividere la spesa tra più auto |
 
-I costi fissi sono calcolati come **totale fattura − pedaggi** della stessa fattura.
+I costi fissi sono calcolati come **totale fattura − pedaggi − parcheggi** della stessa fattura.
+I totali per periodo e per targa comprendono anche i parcheggi, che trovi separati negli attributi
+`parcheggi` (importo) e `soste` (numero); i transiti contano solo i pedaggi.
 Per le fatture più vecchie dei movimenti disponibili (circa 12 mesi) il dettaglio
 non si conosce e viene indicato come non disponibile, invece di essere stimato.
 
@@ -70,9 +74,12 @@ type: custom:unipol-move-card
 title: Ultimi movimenti   # facoltativo
 targa: AB123CD            # facoltativo: solo questa targa
 righe: 15                 # facoltativo: movimenti mostrati per mese
+categoria: parcheggi      # facoltativo: solo "parcheggi" o solo "pedaggi"
 ```
 
-**Fatture**, raggruppate per anno, con pedaggi e costi fissi di ognuna:
+Ogni movimento ha un'icona per tipo (pedaggio, parcheggio, Area C, traghetto).
+
+**Fatture**, raggruppate per anno, con pedaggi, parcheggi e costi fissi di ognuna:
 
 ```yaml
 type: custom:unipol-move-card
@@ -114,10 +121,12 @@ o per ricevere una notifica a ogni pedaggio:
 
 | Evento | Quando | Dati principali |
 |---|---|---|
-| `unipol_move_nuovo_movimento` | A ogni movimento mai visto prima | `data`, `ora`, `importo`, `targa`, `dispositivo`, `tratta`, `descrizione`, `fattura`, `id` |
-| `unipol_move_nuova_fattura` | A ogni nuova fattura, quando i suoi pedaggi sono collegati | `numero`, `periodo`, `data`, `totale`, `pedaggi`, `costi_fissi`, `stato` |
+| `unipol_move_nuovo_movimento` | A ogni movimento mai visto prima | `data`, `ora`, `importo`, `targa`, `dispositivo`, `tratta`, `categoria` (`pedaggio`, `parcheggio`, `area_c`, `traghetto`), `descrizione`, `fattura`, `id` |
+| `unipol_move_nuova_fattura` | A ogni nuova fattura, quando i suoi pedaggi sono collegati | `numero`, `periodo`, `data`, `totale`, `pedaggi`, `parcheggi`, `costi_fissi`, `stato` |
 
 Al primo avvio i dati già presenti vengono segnati come visti, senza lanciare eventi.
+Lo stesso vale dopo un aggiornamento che cambia il modo di scaricare i movimenti, e per
+i movimenti più vecchi di 30 giorni che compaiono solo ora: niente spese registrate due volte.
 Un movimento non viene annunciato una seconda volta quando passa da "da addebitare" ad "addebitato".
 
 Per recuperare lo storico ci sono due azioni:
@@ -155,6 +164,11 @@ Installala dal Marketplace/HACS (cerca `apexcharts-card`) e poi ricarica la pagi
 
 Non c'è niente da personalizzare: la tabella "Per targa" mostra in automatico tutte le targhe
 del contratto, anche quando ne cambi una dal sito.
+
+Se vuoi, puoi dare un colore diverso alla macchinina di ogni targa: nella card "Per targa"
+cerca la riga `{%- set colori = {} -%}` e scrivi le tue targhe, per esempio
+`{%- set colori = {'AB123CD': '#e53935', 'EF456GH': '#ffffff'} -%}`.
+Le targhe non elencate restano rosse.
 
 I nomi dei sensori sono quelli creati da Home Assistant in italiano. Se un riquadro resta vuoto,
 controlla il nome giusto in Impostazioni → Dispositivi e servizi → Unipol Move → entità.
@@ -206,6 +220,8 @@ logger:
   [nanomad/unipolmove-python](https://github.com/nanomad/unipolmove-python) (licenza MIT).
 - Sviluppata insieme a **Claude** di [Anthropic](https://www.anthropic.com): codice, card,
   icona e documentazione sono nati da una lunga sessione di lavoro a quattro mani. 🤝
+- Lorenzo Monaco ha aggiunto il riconoscimento dei parcheggi e corretto lo scaricamento
+  dei movimenti con il nuovo endpoint del sito ([PR #1](https://github.com/axel80-hassos/ha-unipol-move/pull/1)).
 
 ## Licenza
 

@@ -161,10 +161,10 @@ async def async_archive_invoices(hass: HomeAssistant, coordinator: UnipolMoveCoo
 
 
 async def _async_archive_reports(hass, coordinator, data, root: Path, invoices: list[dict]) -> dict:
-    """Archive reports of issued invoices with transits; never archive pending movements."""
+    """Archive reports of issued invoices with movements; never archive pending movements."""
     run = hass.async_add_executor_job
     result = {"saved": 0, "present": 0, "failed": 0, "skipped": 0}
-    numbers = {str(item["numero"]) for item in data.invoices() if item.get("transiti")}
+    numbers = {str(item["numero"]) for item in data.invoices() if item.get("movimenti", item.get("transiti"))}
     for invoice in invoices:
         number = str(invoice.get("numero") or "")
         if not number or number == "da_addebitare" or not invoice.get("data"):

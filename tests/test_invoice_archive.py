@@ -83,7 +83,7 @@ class TestArchiveService(IsolatedAsyncioTestCase):
             (root/'.ha-invoice-archive').write_text('unipol_move')
             async def run(func,*args): return func(*args)
             hass=SimpleNamespace(config=SimpleNamespace(media_dirs={'local':str(base)}),async_add_executor_job=run)
-            toll={'numero':'123','transiti':2}
+            toll={'numero':'123','transiti':0,'movimenti':2,'soste':2}
             no_toll=dict(INVOICE,numero='456',id_documento='doc2')
             raw=[{'test_movement':1},{'test_movement':2}]
             history=SimpleNamespace(official=[dict(INVOICE),no_toll],invoices=lambda:[toll,{'numero':'456','transiti':0},{'numero':'da_addebitare','transiti':1}],raw_for_invoice=lambda n:raw if n=='123' else [])

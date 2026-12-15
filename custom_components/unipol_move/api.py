@@ -116,6 +116,23 @@ def _date_time(day: Any, hour: Any) -> datetime | None:
     return d
 
 
+# Tipologie dei movimenti usate dal portale (endpoint movimenti v7)
+_KIND_CATEGORIES = {
+    "PA": "pedaggio",
+    "PARKINGS": "parcheggio",
+    "PRENOTAZIONE_PARCHEGGI": "parcheggio",
+    "AREA_C": "area_c",
+    "FERRY": "traghetto",
+}
+_KIND_LABELS = {
+    "PA": "Pedaggio autostradale",
+    "PARKINGS": "Parcheggio",
+    "PRENOTAZIONE_PARCHEGGI": "Prenotazione parcheggio",
+    "AREA_C": "Area C",
+    "FERRY": "Traghetto",
+}
+
+
 def normalize_movement(mov: dict, to_be_charged: bool = False) -> dict[str, Any]:
     """Riduce un movimento grezzo ai campi utili ai sensori e alla card."""
     when = _date_time(mov.get("dataUscita"), mov.get("oraUscita")) or parse_datetime(_first(mov, _DATE_KEYS))
@@ -123,7 +140,10 @@ def normalize_movement(mov: dict, to_be_charged: bool = False) -> dict[str, Any]
     amount = to_number(_first(mov, _AMOUNT_KEYS))
     start = mov.get("inizioTratta") or mov.get("caselloIngresso") or mov.get("ingresso")
     end = mov.get("fineTratta") or mov.get("caselloUscita") or mov.get("uscita")
-    description = mov.get("descrizione") or mov.get("causale")
+    description = mov.get("descrizioneMovimento") or mov.get("descrizione") or mov.get("causale")
+    # Parcheggi e Area C hanno la struttura al posto della tratta, i traghetti la rotta
+    place = mov.get("nomeStruttura") or mov.get("nomeRotta")
+    kind = mov.get("tipologia") or mov.get("tipo")
     state = mov.get("statoSaldo") or mov.get("statoPagamento") or mov.get("stato")
     plate = mov.get("targa") or mov.get("targaVeicolo")
     return {
@@ -132,9 +152,11 @@ def normalize_movement(mov: dict, to_be_charged: bool = False) -> dict[str, Any]
         "importo": round(amount, 2) if amount is not None else None,
         "da": start,
         "a": end,
-        "tratta": " → ".join(str(x) for x in (start, end) if x) or description,
-        "descrizione": description,
-        "tipo": mov.get("tipologia") or mov.get("tipo"),
+        "tratta": " → ".join(str(x) for x in (start, end) if x) or place or description or _KIND_LABELS.get(kind),
+        "struttura": place,
+        "descrizione": description or _KIND_LABELS.get(kind),
+        "tipo": kind,
+        "categoria": _KIND_CATEGORIES.get(str(kind or "").upper(), "altro"),
         "targa": str(plate).upper().replace(" ", "") if plate else None,
         "dispositivo": mov.get("dispositivo") or mov.get("codiceDispositivo"),
         "stato": state,
@@ -467,19 +489,25 @@ class UnipolMoveApi:
 
         async def _run():
             movements: list[dict] = []
+            seen: set[str] = set()
             first: dict[str, Any] = {}
-            offset = 1
-            for _ in range(MAX_PAGES):
-                page = await self._get_movements_page(offset, PAGE_SIZE, interval, states)
+            # Con la v7 "offset" è il numero di pagina (1, 2, ...), non la posizione del movimento
+            for number in range(1, MAX_PAGES + 1):
+                page = await self._get_movements_page(number, PAGE_SIZE, interval, states)
                 if not first:
                     first = page if isinstance(page, dict) else {}
                 batch = page.get("listaMovimenti") if isinstance(page, dict) else None
                 if not batch:
                     break
-                movements.extend(m for m in batch if isinstance(m, dict))
-                if len(batch) < PAGE_SIZE:
+                added = 0
+                for mov in batch:
+                    sign = json.dumps(mov, sort_keys=True, default=str) if isinstance(mov, dict) else None
+                    if sign and sign not in seen:
+                        seen.add(sign)
+                        movements.append(mov)
+                        added += 1
+                if len(batch) < PAGE_SIZE or not added:
                     break
-                offset += PAGE_SIZE
             return movements, first
 
         return await self._with_relogin(_run)
