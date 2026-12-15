@@ -129,6 +129,20 @@
           "description": "Last issue date included (optional)"
         }
       }
+    },
+    "download_invoices": {
+      "name": "Download invoices",
+      "description": "Save the original invoice PDFs to /media/unipol_move/fatture/CONTRACT/YEAR/, skipping those already present. Returns the number of PDFs saved, already present and not downloaded.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Contract",
+          "description": "Contract to use. Leave empty for all configured contracts."
+        },
+        "invoice_number": {
+          "name": "Invoice number",
+          "description": "Single invoice to download. Leave empty for all missing invoices."
+        }
+      }
     }
   }
 }

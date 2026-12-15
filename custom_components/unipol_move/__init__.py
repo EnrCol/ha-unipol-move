@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from pathlib import Path
 
@@ -13,13 +14,21 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import UnipolMoveApi
-from .const import CONF_CONTRACT_ID, DOMAIN, SERVICE_RESEND_INVOICES, SERVICE_RESEND_MOVEMENTS
+from .const import (
+    CONF_CONTRACT_ID,
+    DOMAIN,
+    SERVICE_DOWNLOAD_INVOICES,
+    SERVICE_RESEND_INVOICES,
+    SERVICE_RESEND_MOVEMENTS,
+)
 from .coordinator import UnipolMoveConfigEntry, UnipolMoveCoordinator
+from .invoice_archive import async_archive_invoices
 from .pdf_view import UnipolMoveInvoiceView, UnipolMoveReportView
 
 PLATFORMS = [Platform.SENSOR]
@@ -30,6 +39,13 @@ RESEND_SCHEMA = vol.Schema(
         vol.Required("dal"): cv.date,
         vol.Optional("al"): cv.date,
         vol.Optional("targa"): cv.string,
+    }
+)
+
+DOWNLOAD_SCHEMA = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("invoice_number"): cv.string,
     }
 )
 
@@ -94,11 +110,40 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     sent += 1
         return {"inviate": sent}
 
+    async def download_invoices(call: ServiceCall) -> ServiceResponse:
+        """Risposta {"saved", "present", "failed"}; i PDF già presenti vengono saltati."""
+        entry_id = call.data.get("config_entry_id")
+        if entry_id:
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
+                raise HomeAssistantError("Unipol Move: contratto non caricato o inesistente")
+            coordinators = [entry.runtime_data] if entry.runtime_data.data else []
+        else:
+            coordinators = _coordinators(hass)
+        if not coordinators:
+            raise HomeAssistantError("Unipol Move: nessun contratto caricato, riprova più tardi")
+        number = str(call.data.get("invoice_number") or "").strip()
+        counts = {"saved": 0, "present": 0, "failed": 0}
+        lock = hass.data.setdefault(DOMAIN, {}).setdefault("download_lock", asyncio.Lock())
+        async with lock:
+            found = [await async_archive_invoices(hass, c, number, counts) for c in coordinators]
+        if number and not any(found):
+            raise HomeAssistantError("Unipol Move: numero fattura non trovato o PDF non disponibile")
+        if counts["failed"]:
+            raise HomeAssistantError(
+                f"Unipol Move: {counts['failed']} fatture non scaricate. "
+                "Ritenta l'azione; i PDF già presenti vengono saltati."
+            )
+        return counts
+
     hass.services.async_register(
         DOMAIN, SERVICE_RESEND_MOVEMENTS, resend_movements, RESEND_SCHEMA, SupportsResponse.OPTIONAL
     )
     hass.services.async_register(
         DOMAIN, SERVICE_RESEND_INVOICES, resend_invoices, RESEND_SCHEMA, SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_DOWNLOAD_INVOICES, download_invoices, DOWNLOAD_SCHEMA, SupportsResponse.OPTIONAL
     )
     return True
 

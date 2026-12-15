@@ -19,3 +19,13 @@ reinvia_fatture:
     al:
       selector:
         date:
+download_invoices:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: unipol_move
+    invoice_number:
+      example: "FNC0123456789"
+      selector:
+        text:

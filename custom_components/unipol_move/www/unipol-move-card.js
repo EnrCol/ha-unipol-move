@@ -139,7 +139,9 @@ class UnipolMoveCard extends HTMLElement {
       }).join("");
       body = pending + (groups || '<div class="empty">Nessuna fattura negli ultimi 12 mesi</div>');
     }
-    this.shadowRoot.innerHTML = `<ha-card header="${title}"><div class="list">${body}</div>
+    const archive = st && (st.attributes.fatture || []).some((f) => f.pdf_disponibile)
+      ? `<div class="archive"><button data-archive="1">Archivia PDF mancanti</button></div>` : "";
+    this.shadowRoot.innerHTML = `<ha-card header="${title}"><div class="list">${body}</div>${archive}
       <div class="note">Totali dalle fatture ufficiali; costi fissi = totale − pedaggi − parcheggi. La fattura originale e il rendiconto dei transiti generato dal sito sono documenti distinti.</div></ha-card>${this._style()}`;
     this.shadowRoot.querySelectorAll("details").forEach((el) =>
       el.addEventListener("toggle", () => {
@@ -147,6 +149,30 @@ class UnipolMoveCard extends HTMLElement {
       }));
     this.shadowRoot.querySelectorAll("button[data-num]").forEach((btn) =>
       btn.addEventListener("click", () => this._pdf(btn.dataset.num, btn.dataset.dl === "1", btn, btn.dataset.doc === "fattura")));
+    const archiveBtn = this.shadowRoot.querySelector("button[data-archive]");
+    if (archiveBtn) archiveBtn.addEventListener("click", () => this._archive(archiveBtn));
+  }
+
+  async _archive(btn) {
+    if (this._busy.has("archive")) return;
+    this._busy.add("archive");
+    const label = btn.textContent;
+    btn.textContent = "Archiviazione…";
+    btn.disabled = true;
+    let message;
+    try {
+      const res = await this._hass.callService("unipol_move", "download_invoices", {}, undefined, false, true);
+      const c = (res && res.response) || {};
+      message = `PDF salvati: ${c.saved ?? 0}, già presenti: ${c.present ?? 0}`;
+    } catch (err) {
+      message = `Archiviazione non riuscita: ${err.message || err}`;
+    } finally {
+      btn.textContent = label;
+      btn.disabled = false;
+      this._busy.delete("archive");
+    }
+    this.dispatchEvent(new CustomEvent("hass-notification", {
+      detail: { message }, bubbles: true, composed: true }));
   }
 
   _invoice(f) {
@@ -314,6 +340,7 @@ class UnipolMoveCard extends HTMLElement {
       .fixed { font-weight: 400; font-size: .85em; color: var(--secondary-text-color); margin-left: 8px; }
       .ok { color: var(--success-color, #43a047); }
       .due { color: var(--warning-color, #ffa600); font-weight: 600; }
+      .archive { padding: 4px 16px 12px; }
       .note { padding: 0 16px 12px; font-size: 12px; color: var(--secondary-text-color); }
       @media (max-width: 500px) { .inv { flex-direction: column; align-items: flex-start; } }
     </style>`;

@@ -129,6 +129,20 @@
           "description": "Ultima data di emissione inclusa (facoltativo)"
         }
       }
+    },
+    "download_invoices": {
+      "name": "Scarica fatture",
+      "description": "Salva i PDF delle fatture originali in /media/unipol_move/fatture/CONTRATTO/ANNO/, saltando quelli già presenti. Restituisce il numero di PDF salvati, già presenti e non scaricati.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Contratto",
+          "description": "Contratto da usare. Lascia vuoto per tutti i contratti configurati."
+        },
+        "invoice_number": {
+          "name": "Numero fattura",
+          "description": "Singola fattura da scaricare. Lascia vuoto per tutte le fatture mancanti."
+        }
+      }
     }
   }
 }

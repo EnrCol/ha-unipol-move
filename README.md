@@ -93,6 +93,20 @@ I pulsanti **Apri rendiconto** / **Scarica rendiconto** generano dal portale il 
 di quella fattura. I rendiconti delle fatture già emesse restano salvati in
 `/config/unipol_move/rendiconti/`.
 
+## Archiviazione delle fatture
+
+Il pulsante **Archivia PDF mancanti** della vista `fatture`, o l'azione `unipol_move.download_invoices`, salva le fatture originali in `/media/unipol_move/fatture/<contratto>/<anno>/`. I PDF già presenti vengono saltati, quindi l'azione si può ripetere, ad esempio in un'automazione a orario.
+
+```yaml
+action: unipol_move.download_invoices
+data: {}                       # tutti i contratti, tutte le fatture mancanti
+# data:
+#   config_entry_id: ...       # facoltativo: un solo contratto
+#   invoice_number: FNC...     # facoltativo: una sola fattura
+```
+
+Se richiesta, la risposta contiene i conteggi `saved` (salvati), `present` (già presenti) e `failed` (non scaricati).
+
 ## Eventi e azioni (per le automazioni)
 
 L'integrazione lancia due eventi, utili per esempio per registrare le spese in un altro sistema
