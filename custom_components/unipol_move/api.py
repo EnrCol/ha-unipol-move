@@ -186,6 +186,22 @@ def normalize_invoice(inv: dict) -> dict[str, Any]:
     }
 
 
+_MAINTENANCE_TITLE = re.compile(r"<title>[^<]*manutenzione", re.IGNORECASE)
+
+
+def is_maintenance_page(body: str | bytes) -> bool:
+    """Durante la manutenzione il sito risponde a ogni indirizzo, login compreso, con HTTP 200 e questa pagina."""
+    text = body.decode("utf-8", "ignore") if isinstance(body, (bytes, bytearray)) else body
+    return text.lstrip().startswith("<") and bool(_MAINTENANCE_TITLE.search(text))
+
+
+def html_error(body: str | bytes) -> UnipolMoveApiError:
+    """Errore per una pagina HTML ricevuta al posto dei dati: manutenzione o sessione scaduta."""
+    if is_maintenance_page(body):
+        return UnipolMoveApiError("sito in manutenzione")
+    return UnipolMoveAuthError("sessione scaduta (risposta HTML)")
+
+
 def extract_pdf(body: bytes) -> bytes:
     """Il PDF può arrivare grezzo, in base64 o dentro un JSON."""
     if body[:5] == b"%PDF-":
@@ -298,6 +314,9 @@ class UnipolMoveApi:
             raise UnipolMoveAuthError(f"login rifiutato (HTTP {status})")
         if status >= 500:
             raise UnipolMoveApiError(f"login: errore del server (HTTP {status})")
+        if is_maintenance_page(body):
+            # Non è un rifiuto delle credenziali: niente richiesta di password, si riprova al giro dopo
+            raise UnipolMoveApiError("login: sito in manutenzione")
         if not self._has_session_cookie():
             _LOGGER.debug("Risposta login senza MRHSession (HTTP %s): %s", status, body[:300])
             raise UnipolMoveAuthError("login rifiutato: nessuna sessione ricevuta")
@@ -335,7 +354,7 @@ class UnipolMoveApi:
             raise UnipolMoveApiError(f"movimenti non raggiungibili: {err}") from err
         if "json" not in ctype and text.lstrip().startswith("<"):
             # Il gateway rimanda alla pagina di login quando la sessione è scaduta
-            raise UnipolMoveAuthError("sessione scaduta (risposta HTML)")
+            raise html_error(text)
         try:
             return json.loads(text) if text else {}
         except ValueError as err:
@@ -374,7 +393,7 @@ class UnipolMoveApi:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise UnipolMoveApiError(f"rendiconto non raggiungibile: {err}") from err
         if body.lstrip()[:1] == b"<":
-            raise UnipolMoveAuthError("sessione scaduta (risposta HTML)")
+            raise html_error(body)
         return extract_pdf(body)
 
     async def _get_invoices(self) -> dict[str, Any]:
@@ -394,7 +413,7 @@ class UnipolMoveApi:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise UnipolMoveApiError(f"fatture non raggiungibili: {err}") from err
         if text.lstrip().startswith("<"):
-            raise UnipolMoveAuthError("sessione scaduta (risposta HTML)")
+            raise html_error(text)
         try:
             return json.loads(text) if text else {}
         except ValueError as err:
@@ -434,7 +453,7 @@ class UnipolMoveApi:
             except (aiohttp.ClientError, TimeoutError) as err:
                 raise UnipolMoveApiError("Download fattura non riuscito") from err
             if body.lstrip().startswith(b"<"):
-                raise UnipolMoveAuthError("sessione scaduta (risposta HTML)")
+                raise html_error(body)
             return extract_pdf(bytes(body))
 
         return await self._with_relogin(_run)
